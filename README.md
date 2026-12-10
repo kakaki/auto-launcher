@@ -16,9 +16,11 @@ from the car screen, even when you're away from home.
 - **Ottocast Play2Video Pro** (Android 12, Allwinner H618, 1920×720 screen) — where it was built
   and is used daily. Guide and script: [docs/ottocast.md](docs/ottocast.md).
 - **Tablets and other Android 10+ devices** in landscape — the layout adapts to the screen
-  (tested on a 2560×1600 tablet emulator).
+  (tested on a 2560×1600 tablet emulator). On tall screens widgets are arranged in 2–3 rows.
 
-![Tablet](docs/screenshots/pl/08-tablet.png)
+| Tablet: apps | Tablet: widgets in 3 rows |
+|---|---|
+| ![Tablet](docs/screenshots/pl/08-tablet.png) | ![Tablet widgets](docs/screenshots/en/09-tablet-widgets.png) |
 
 ## Features
 

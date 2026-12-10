@@ -73,6 +73,10 @@ class WidgetPanel {
         view.addView(row, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ha = new HaPanel(act, prefs, this::rebuild);
+        // po zmianie wysokości (obrót, pierwszy pomiar) przebuduj, jeśli zmienia się liczba rzędów
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot && rowsFor(b - t) != builtRows) v.post(this::rebuild);
+        });
         setupDrag();
         rebuild();
     }
@@ -151,22 +155,30 @@ class WidgetPanel {
         rebuild();
     }
 
-    /** Klucz kafelka pod punktem (współrzędne wiersza); średnie siedzą w kolumnach. */
-    private String keyAt(float x, float y) {
-        for (int i = 0; i < row.getChildCount(); i++) {
-            View c = row.getChildAt(i);
-            if (x < c.getLeft() || x > c.getRight()) continue;
+    /** Klucz kafelka pod punktem (współrzędne w grupie g); przeszukuje kolumny i rzędy. */
+    private static String keyAt(ViewGroup g, float x, float y) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (x < c.getLeft() || x > c.getRight() || y < c.getTop() || y > c.getBottom()) continue;
             if (c.getTag() instanceof String) return (String) c.getTag();
-            if (c instanceof LinearLayout) {
-                LinearLayout col = (LinearLayout) c;
-                for (int k = 0; k < col.getChildCount(); k++) {
-                    View cc = col.getChildAt(k);
-                    if (y >= cc.getTop() && y <= cc.getBottom() && cc.getTag() instanceof String) return (String) cc.getTag();
-                }
+            if (c instanceof ViewGroup) {
+                String k = keyAt((ViewGroup) c, x - c.getLeft(), y - c.getTop());
+                if (k != null) return k;
             }
         }
         return null;
     }
+
+    /**
+     * Liczba rzędów kafelków zależna od wysokości panelu: na boksie samochodowym (ok. 370 dp) jeden,
+     * na wysokim ekranie tabletu dwa albo trzy — żeby kafelki nie były rozciągnięte na cały ekran.
+     */
+    private int rowsFor(int heightPx) {
+        float hDp = heightPx / act.getResources().getDisplayMetrics().density;
+        return hDp >= 600 ? 3 : hDp >= 440 ? 2 : 1;
+    }
+
+    private int builtRows = 1;
 
     private void setupDrag() {
         row.setOnDragListener((v, e) -> {
@@ -177,7 +189,7 @@ class WidgetPanel {
                     float vx = e.getX() - view.getScrollX();
                     if (vx > view.getWidth() - dp(80)) view.smoothScrollBy(dp(30), 0);
                     else if (vx < dp(80)) view.smoothScrollBy(-dp(30), 0);
-                    String t = keyAt(e.getX(), e.getY());
+                    String t = keyAt(row, e.getX(), e.getY());
                     if (t != null && dragKey != null && !t.equals(dragKey)) moveTo(dragKey, t);
                     return true;
                 }
@@ -207,6 +219,9 @@ class WidgetPanel {
 
     void rebuild() {
         row.removeAllViews();
+        List<View> units = new ArrayList<>(); // kafelki i kolumny średnich, po kolei
+        builtRows = rowsFor(view.getHeight());
+        ha.tight = builtRows > 1;
         ha.clearViews();
         java.util.Map<String, HaPanel.Tile> tiles = new java.util.HashMap<>();
         for (HaPanel.Tile t : ha.tiles()) tiles.put("ha:" + t.entity, t);
@@ -228,7 +243,7 @@ class WidgetPanel {
             if (editing) addMoveBar((FrameLayout) v, k, m);
             if (!m) {
                 column = null;
-                row.addView(v);
+                units.add(v);
                 continue;
             }
             int w = v.getLayoutParams() != null ? v.getLayoutParams().width : dp(200);
@@ -238,7 +253,8 @@ class WidgetPanel {
                 column.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
                 lp.rightMargin = dp(12);
-                row.addView(column, lp);
+                column.setLayoutParams(lp);
+                units.add(column);
                 column.addView(v, cl);
                 // pusta połówka, dopóki nie dojdzie drugi średni element
                 Space sp = new Space(act);
@@ -253,8 +269,48 @@ class WidgetPanel {
             }
         }
         if (editing) {
-            row.addView(ha.addTileCard());
-            row.addView(addCard());
+            units.add(ha.addTileCard());
+            units.add(addCard());
+        }
+        place(units);
+    }
+
+    /** Układa elementy w jednym rzędzie albo w kolumnach po kilka rzędów (wysokie ekrany). */
+    private void place(List<View> units) {
+        int rows = builtRows;
+        if (rows <= 1) {
+            for (View u : units) row.addView(u);
+            return;
+        }
+        LinearLayout stack = null;
+        int n = 0;
+        for (View u : units) {
+            int w = u.getLayoutParams() != null ? u.getLayoutParams().width : dp(200);
+            if (stack == null || n == rows) {
+                if (stack != null) fill(stack, rows - n);
+                stack = new LinearLayout(act);
+                stack.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
+                lp.rightMargin = dp(12);
+                row.addView(stack, lp);
+                n = 0;
+            }
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (n > 0) sl.topMargin = dp(12);
+            stack.addView(u, sl);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) stack.getLayoutParams();
+            lp.width = Math.max(lp.width, w);
+            n++;
+        }
+        if (stack != null) fill(stack, rows - n);
+    }
+
+    /** Puste miejsca w ostatniej kolumnie, żeby kafelki miały tę samą wysokość co w pozostałych. */
+    private void fill(LinearLayout stack, int empty) {
+        for (int i = 0; i < empty; i++) {
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            sl.topMargin = dp(12);
+            stack.addView(new Space(act), sl);
         }
     }
 

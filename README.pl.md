@@ -16,9 +16,11 @@ Lekki, szybki launcher na Androida do samochodowych boksów multimedialnych
 - **Ottocast Play2Video Pro** (Android 12, Allwinner H618, ekran 1920×720) — tu powstał
   i jest używany na co dzień. Instrukcja i skrypt: [docs/ottocast.pl.md](docs/ottocast.pl.md).
 - **Tablety i inne urządzenia z Androidem 10+** w poziomie — układ dopasowuje się do ekranu
-  (sprawdzone na emulatorze tabletu 2560×1600).
+  (sprawdzone na emulatorze tabletu 2560×1600). Na wysokich ekranach widżety układają się w 2–3 rzędach.
 
-![Tablet](docs/screenshots/pl/08-tablet.png)
+| Tablet: aplikacje | Tablet: widżety w 3 rzędach |
+|---|---|
+| ![Tablet](docs/screenshots/pl/08-tablet.png) | ![Widżety na tablecie](docs/screenshots/pl/09-tablet-widgets.png) |
 
 ## Funkcje
 

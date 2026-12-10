@@ -16,7 +16,9 @@ Autobildschirm öffnen, auch von unterwegs.
 - **Ottocast Play2Video Pro** (Android 12, Allwinner H618, Bildschirm 1920×720) — hier entstanden
   und täglich im Einsatz. Anleitung und Skript: [docs/ottocast.de.md](docs/ottocast.de.md).
 - **Tablets und andere Geräte mit Android 10+** im Querformat — das Layout passt sich dem Bildschirm an
-  (getestet im Tablet-Emulator mit 2560×1600).
+  (getestet im Tablet-Emulator mit 2560×1600). Auf hohen Bildschirmen werden Widgets in 2–3 Reihen angeordnet.
+
+![Widgets auf dem Tablet](docs/screenshots/de/09-tablet-widgets.png)
 
 ## Funktionen
 

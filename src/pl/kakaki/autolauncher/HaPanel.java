@@ -349,6 +349,9 @@ class HaPanel {
         return s.equals("open") || s.equals("opening") || s.equals("closing") || s.equals("on") || s.equals("unlocked");
     }
 
+    /** Kafelki są niskie (kilka rzędów na wysokim ekranie) — w edycji średnie chowają ikonę. */
+    boolean tight;
+
     View tileView(Tile tile, boolean editing, boolean compact) {
         FrameLayout frame = new FrameLayout(act);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -388,8 +391,14 @@ class HaPanel {
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hl.topMargin = dp(compact ? 2 : 8);
-        if (compact && editing) hint.setVisibility(View.GONE);
         t.addView(hint, hl);
+        if (editing) {
+            // miejsce na pasek edycji (uchwyt + rozmiar) na dole, żeby nie zasłaniał nazwy i stanu;
+            // podpowiedź i — w średnich kafelkach — ikona znikają, bo w niskich kafelkach się nie mieszczą
+            hint.setVisibility(View.GONE);
+            if (compact && tight) iv.setVisibility(View.GONE);
+            t.setPadding(0, 0, 0, dp(compact ? 42 : 56));
+        }
 
         final boolean[] busy = {false};
         Runnable paint = () -> {
