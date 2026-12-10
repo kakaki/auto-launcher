@@ -446,29 +446,30 @@ class HaPanel {
         return frame;
     }
 
-    /** Karty widoczne tylko w trybie edycji: dodanie kafelka i token. */
+    /** Karta widoczna tylko w trybie edycji: dodanie kafelka HA. */
     View addTileCard() {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
+        TextView add = dashed("+\nPrzycisk HA");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT);
         lp.rightMargin = dp(12);
-        box.setLayoutParams(lp);
-
-        TextView add = dashed("+\nPrzycisk HA");
+        add.setLayoutParams(lp);
         add.setOnClickListener(v -> {
             if (!configured()) tokenDialog(this::pickEntity);
             else pickEntity();
         });
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f);
-        box.addView(add, al);
+        return add;
+    }
 
-        TextView tok = dashed(configured() ? "Połączenie HA ✓\n(zmień)" : "Połączenie HA\n(ustaw)");
-        tok.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        tok.setOnClickListener(v -> tokenDialog(onChanged));
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        tl.topMargin = dp(12);
-        box.addView(tok, tl);
-        return box;
+    /** Okno ustawień połączenia (ikonka HA w nagłówku). */
+    void openSettings() {
+        tokenDialog(null);
+    }
+
+    /** Wywoływane po zmianie ustawień połączenia (np. odświeżenie ikonki w nagłówku). */
+    Runnable onConfigChanged;
+
+    private void configChanged() {
+        onChanged.run();
+        if (onConfigChanged != null) onConfigChanged.run();
     }
 
     private TextView dashed(String text) {
@@ -535,10 +536,8 @@ class HaPanel {
                             .putString(KEY_HOOK_CLOUD, hc.getText().toString().trim())
                             .apply();
                     preferred = 0;
-                    if (tok.isEmpty() || !configured()) {
-                        onChanged.run();
-                        return;
-                    }
+                    configChanged();
+                    if (tok.isEmpty() || !configured()) return;
                     new Thread(() -> {
                         String msg;
                         try {
@@ -560,7 +559,7 @@ class HaPanel {
                 .setNeutralButton("Wyczyść wszystko", (d, w) -> {
                     prefs.edit().remove(KEY_TOKEN).remove(KEY_LOCAL).remove(KEY_REMOTE)
                             .remove(KEY_HOOK_LOCAL).remove(KEY_HOOK_CLOUD).apply();
-                    onChanged.run();
+                    configChanged();
                 })
                 .setNegativeButton("Anuluj", null)
                 .show();

@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private TextView header;
     private ImageView hiddenToggle;
     private ImageView editToggle;
+    private ImageView haBtn;
     private boolean showHidden = false;
     private boolean editMode = false;
     private int loadGen = 0;
@@ -308,6 +309,11 @@ public class MainActivity extends Activity {
         });
         bar.addView(hiddenToggle, iconLp());
 
+        // ustawienia połączenia z Home Assistant (tylko w panelu widżetów)
+        haBtn = iconBtn(R.drawable.ic_home_auto, "Połączenie z Home Assistant", v -> widgets.ha.openSettings());
+        haBtn.setVisibility(View.GONE);
+        bar.addView(haBtn, iconLp());
+
         editToggle = iconBtn(R.drawable.ic_edit, "Edytuj", v -> {
             editMode = !editMode;
             refresh();
@@ -359,6 +365,7 @@ public class MainActivity extends Activity {
         });
         right.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         widgets = new WidgetPanel(this, prefs);
+        widgets.ha.onConfigChanged = this::refresh;
         widgets.view.setVisibility(View.GONE);
         right.addView(widgets.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         // Po zmianie rozmiaru siatki przelicz kafelki.
@@ -804,7 +811,11 @@ public class MainActivity extends Activity {
         shown.addAll(rest);
         fitTiles();
 
+        haBtn.setVisibility(showWidgets && editMode ? View.VISIBLE : View.GONE);
         if (showWidgets) {
+            boolean ok = widgets.ha.configured();
+            haBtn.setBackground(roundBg(ok ? 0x26FFFFFF : 0xFFB26A00, 18));
+            haBtn.setContentDescription(ok ? "Połączenie z Home Assistant" : "Ustaw połączenie z Home Assistant");
             widgets.setEditing(editMode);
             editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
             editToggle.setBackground(roundBg(editMode ? 0xFF1E7D4F : 0x26FFFFFF, 18));
