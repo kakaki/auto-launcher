@@ -251,8 +251,10 @@ public class MainActivity extends Activity {
         left.addView(time);
 
         TextClock date = new TextClock(this);
-        date.setFormat24Hour("EEEE, d MMMM");
-        date.setFormat12Hour("EEEE, d MMMM");
+        String dp = android.text.format.DateFormat.getBestDateTimePattern(
+                getResources().getConfiguration().getLocales().get(0), "EEEEdMMMM");
+        date.setFormat24Hour(dp);
+        date.setFormat12Hour(dp);
         date.setTextColor(0xB3FFFFFF);
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         left.addView(date);
@@ -263,10 +265,10 @@ public class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException ignored) {
         }
         View[] quick = {
-                quickTile(playIcon, false, "Sklep Play", v -> openPackage(PLAY_STORE)),
+                quickTile(playIcon, false, getString(R.string.play_store), v -> openPackage(PLAY_STORE)),
                 quickTile(getDrawable(R.drawable.ic_wifi), true, "Wi-Fi", v -> openSettings(Settings.ACTION_WIFI_SETTINGS)),
                 quickTile(getDrawable(R.drawable.ic_bluetooth), true, "Bluetooth", v -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)),
-                quickTile(getDrawable(R.drawable.ic_settings), true, "Ustawienia", v -> openSettings(Settings.ACTION_SETTINGS)),
+                quickTile(getDrawable(R.drawable.ic_settings), true, getString(R.string.settings), v -> openSettings(Settings.ACTION_SETTINGS)),
         };
         // na wysokich ekranach (tablety) skróty mają stałą wysokość zamiast rozciągać się w pionie
         boolean tall = getResources().getConfiguration().screenHeightDp > 520;
@@ -315,23 +317,23 @@ public class MainActivity extends Activity {
         header.setTypeface(Typeface.DEFAULT_BOLD);
         bar.addView(header, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        hiddenToggle = iconBtn(R.drawable.ic_eye, "Pokaż ukryte", v -> {
+        hiddenToggle = iconBtn(R.drawable.ic_eye, getString(R.string.show_hidden), v -> {
             showHidden = !showHidden;
             refresh();
         });
         bar.addView(hiddenToggle, iconLp());
 
         // ustawienia połączenia z Home Assistant (tylko w panelu widżetów)
-        haBtn = iconBtn(R.drawable.ic_home_auto, "Połączenie z Home Assistant", v -> widgets.ha.openSettings());
+        haBtn = iconBtn(R.drawable.ic_home_auto, getString(R.string.ha_connection), v -> widgets.ha.openSettings());
         haBtn.setVisibility(View.GONE);
         bar.addView(haBtn, iconLp());
 
         // wygląd: wybór motywu (tylko w trybie edycji)
-        paletteBtn = iconBtn(R.drawable.ic_palette, "Wygląd", v -> showThemes());
+        paletteBtn = iconBtn(R.drawable.ic_palette, getString(R.string.appearance), v -> showThemes());
         paletteBtn.setVisibility(View.GONE);
         bar.addView(paletteBtn, iconLp());
 
-        editToggle = iconBtn(R.drawable.ic_edit, "Edytuj", v -> {
+        editToggle = iconBtn(R.drawable.ic_edit, getString(R.string.edit), v -> {
             editMode = !editMode;
             refresh();
         });
@@ -352,7 +354,7 @@ public class MainActivity extends Activity {
         widgetBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         widgetBtn.setPadding(dp(9), dp(9), dp(9), dp(9));
         widgetBtn.setBackground(roundBg(0x26FFFFFF, 18));
-        widgetBtn.setContentDescription("Widżety");
+        widgetBtn.setContentDescription(getString(R.string.widgets));
         widgetBtn.setOnClickListener(v -> setWidgetsShown(!showWidgets));
         LinearLayout.LayoutParams wbLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         wbLp.leftMargin = dp(10);
@@ -490,38 +492,38 @@ public class MainActivity extends Activity {
     private void updateStats() {
         if (ramText == null) return;
         int t = cpuTemp();
-        String sys = (t >= 0 ? "CPU " + t + "°C   " : "") + "Praca " + uptime();
+        String sys = (t >= 0 ? "CPU " + t + "°C   " : "") + getString(R.string.uptime, uptime());
         sysText.setText(sys);
         sysText.setTextColor(t >= 80 ? 0xFFFF7043 : t >= 70 ? 0xFFFFD54F : 0xD9FFFFFF);
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             android.net.wifi.WifiInfo wi = wm.isWifiEnabled() ? wm.getConnectionInfo() : null;
             if (wi == null || wi.getNetworkId() == -1) {
-                wifiText.setText("Wi-Fi  brak połączenia");
+                wifiText.setText(getString(R.string.wifi_off));
             } else {
                 String ssid = wi.getSSID();
-                if (ssid == null || ssid.contains("unknown")) ssid = "połączono";
-                ssid = HaPanel.demo ? "MojaSieć" : ssid.replace("\"", "");
+                if (ssid == null || ssid.contains("unknown")) ssid = getString(R.string.wifi_connected);
+                ssid = HaPanel.demo ? getString(R.string.wifi_demo) : ssid.replace("\"", "");
                 int lvl = WifiManager.calculateSignalLevel(wi.getRssi(), 5); // 0..4
                 String bars = "▂▄▆█".substring(0, Math.max(1, lvl));
-                wifiText.setText("Wi-Fi  " + ssid + "  " + bars + "  " + wi.getRssi() + " dBm");
+                wifiText.setText(getString(R.string.wifi_fmt, ssid, bars, wi.getRssi()));
             }
         } catch (Exception e) {
-            wifiText.setText("Wi-Fi  –");
+            wifiText.setText(getString(R.string.wifi_unknown));
         }
         try {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             am.getMemoryInfo(mi);
             long used = mi.totalMem - mi.availMem;
-            ramText.setText("RAM  wolne " + gb(mi.availMem) + " / " + gb(mi.totalMem) + " GB");
+            ramText.setText(getString(R.string.ram_free, gb(mi.availMem), gb(mi.totalMem)));
             ramBar.setProgress((int) (used * 1000 / Math.max(1, mi.totalMem)));
         } catch (Exception ignored) {
         }
         try {
             StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
             long total = fs.getTotalBytes(), free = fs.getAvailableBytes();
-            diskText.setText("Dysk  wolne " + gb(free) + " / " + gb(total) + " GB");
+            diskText.setText(getString(R.string.disk_free, gb(free), gb(total)));
             diskBar.setProgress((int) ((total - free) * 1000 / Math.max(1, total)));
         } catch (Exception ignored) {
         }
@@ -830,7 +832,7 @@ public class MainActivity extends Activity {
             cell.addView(sw, new LinearLayout.LayoutParams(dp(130), dp(80)));
 
             TextView name = new TextView(this);
-            name.setText(i == cur ? "✓ " + t.name : t.name);
+            name.setText(i == cur ? "✓ " + getString(t.name) : getString(t.name));
             name.setTextColor(Color.WHITE);
             name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             name.setPadding(0, dp(6), 0, 0);
@@ -845,9 +847,9 @@ public class MainActivity extends Activity {
             grid.addView(cell);
         }
         dlg[0] = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Wygląd")
+                .setTitle(R.string.appearance)
                 .setView(grid)
-                .setNegativeButton("Zamknij", null)
+                .setNegativeButton(R.string.close, null)
                 .show();
     }
 
@@ -916,24 +918,24 @@ public class MainActivity extends Activity {
         if (showWidgets) {
             boolean ok = widgets.ha.configured();
             haBtn.setBackground(roundBg(ok ? 0xFF18BCF2 : 0xFFB26A00, 18)); // niebieski jak HA; pomarańczowy = brak ustawień
-            haBtn.setContentDescription(ok ? "Połączenie z Home Assistant" : "Ustaw połączenie z Home Assistant");
+            haBtn.setContentDescription(getString(ok ? R.string.ha_connection : R.string.ha_connection_set));
             widgets.setEditing(editMode);
             editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
             editToggle.setBackground(roundBg(editMode ? theme.accent : 0x26FFFFFF, 18));
-            header.setText(editMode ? "Widżety · edycja (⠿ przeciągnij, ✕ usuń)" : "Widżety");
+            header.setText(getString(editMode ? R.string.widgets_edit : R.string.widgets));
             header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
             return;
         }
         header.setText(editMode
-                ? "Edycja · przytrzymaj i przeciągnij"
-                : "Aplikacje  ·  " + (all.size() - hiddenCount));
+                ? getString(R.string.apps_edit)
+                : getString(R.string.apps_count, all.size() - hiddenCount));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         hiddenToggle.setVisibility(!editMode && (hiddenCount > 0 || showHidden) ? View.VISIBLE : View.GONE);
         hiddenToggle.setImageDrawable(getDrawable(showHidden ? R.drawable.ic_eye_off : R.drawable.ic_eye));
-        hiddenToggle.setContentDescription(showHidden ? "Schowaj ukryte" : "Pokaż ukryte (" + hiddenCount + ")");
+        hiddenToggle.setContentDescription(showHidden ? getString(R.string.hide_hidden) : getString(R.string.show_hidden_n, hiddenCount));
         hiddenToggle.setBackground(roundBg(showHidden ? theme.accent : 0x26FFFFFF, 18));
         editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
-        editToggle.setContentDescription(editMode ? "Gotowe" : "Edytuj");
+        editToggle.setContentDescription(getString(editMode ? R.string.done : R.string.edit));
         editToggle.setBackground(roundBg(editMode ? theme.accent : 0x26FFFFFF, 18));
         adapter.notifyDataSetChanged();
     }
@@ -994,14 +996,14 @@ public class MainActivity extends Activity {
         try {
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, "Nie można uruchomić: " + a.label, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.cannot_launch, a.label), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void openPackage(String pkg) {
         Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) {
-            Toast.makeText(this, "Brak aplikacji: " + pkg, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.no_app, pkg), Toast.LENGTH_SHORT).show();
             return;
         }
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -1014,7 +1016,7 @@ public class MainActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception ignored) {
-                Toast.makeText(this, "Ustawienia niedostępne", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -1064,18 +1066,18 @@ public class MainActivity extends Activity {
         pw.setElevation(dp(16));
 
         menuRow(box, pw, fav ? R.drawable.ic_star : R.drawable.ic_star_outline, fav ? 0xFFFFD54F : Color.WHITE,
-                fav ? "Usuń z ulubionych" : "Dodaj do ulubionych", () -> toggleFav(k));
+                getString(fav ? R.string.fav_remove : R.string.fav_add), () -> toggleFav(k));
         menuRow(box, pw, hid ? R.drawable.ic_eye : R.drawable.ic_eye_off, Color.WHITE,
-                hid ? "Pokaż na liście" : "Ukryj", () -> toggleHidden(k));
-        menuRow(box, pw, R.drawable.ic_edit, Color.WHITE, "Edytuj układ", () -> {
+                getString(hid ? R.string.unhide : R.string.hide), () -> toggleHidden(k));
+        menuRow(box, pw, R.drawable.ic_edit, Color.WHITE, getString(R.string.edit_layout), () -> {
             editMode = true;
             refresh();
         });
-        menuRow(box, pw, R.drawable.ic_info, Color.WHITE, "Informacje o aplikacji", () ->
+        menuRow(box, pw, R.drawable.ic_info, Color.WHITE, getString(R.string.app_info), () ->
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.fromParts("package", a.cn.getPackageName(), null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
-        menuRow(box, pw, R.drawable.ic_delete, 0xFFFF8A80, "Odinstaluj", () ->
+        menuRow(box, pw, R.drawable.ic_delete, 0xFFFF8A80, getString(R.string.uninstall), () ->
                 startActivity(new Intent(Intent.ACTION_DELETE,
                         Uri.fromParts("package", a.cn.getPackageName(), null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
@@ -1167,8 +1169,8 @@ public class MainActivity extends Activity {
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
                 clp.topMargin = dp(6);
                 tile.addView(h.controls, clp);
-                h.star = ctrl(h.controls, R.drawable.ic_star_outline, "Ulubione", v -> toggleFav(shown.get(nh.pos).key()));
-                h.hide = ctrl(h.controls, R.drawable.ic_eye, "Ukryj", v -> toggleHidden(shown.get(nh.pos).key()));
+                h.star = ctrl(h.controls, R.drawable.ic_star_outline, getString(R.string.favorites), v -> toggleFav(shown.get(nh.pos).key()));
+                h.hide = ctrl(h.controls, R.drawable.ic_eye, getString(R.string.hide), v -> toggleHidden(shown.get(nh.pos).key()));
 
                 tile.setTag(h);
             } else {

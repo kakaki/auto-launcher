@@ -1,104 +1,106 @@
-# Auto Launcher na Ottocast Play2Video Pro
+# Auto Launcher on Ottocast Play2Video Pro
 
-Instrukcja dla boksa **Ottocast Play2Video Pro** (Android 12, Allwinner H618, 2 GB RAM,
-ekran 1920×720). Wszystko robi się przez adb z komputera — bez roota, bez flashowania.
-Każdy krok da się cofnąć.
+**English** · [Polski](ottocast.pl.md) · [Deutsch](ottocast.de.md)
 
-> Na własną odpowiedzialność: zmiany w oprogramowaniu mogą wpłynąć na gwarancję.
-> Nie odinstalowuj aplikacji producenta odpowiedzialnych za CarPlay / Android Auto
+Guide for the **Ottocast Play2Video Pro** box (Android 12, Allwinner H618, 2 GB RAM,
+1920×720 screen). Everything is done over adb from a computer — no root, no flashing.
+Every step can be undone.
+
+> At your own risk: software changes may affect the warranty.
+> Do not uninstall the vendor apps responsible for CarPlay / Android Auto
 > (`com.ap.play`, `com.android.auto`, `com.liaoyuan.mylink`).
 
-## 1. Połączenie adb
+## 1. adb connection
 
-Boks ma dwa tryby adb. Wystarczy jeden; najwygodniejszy jest Wi-Fi.
+The box has two adb modes. One is enough; Wi-Fi is the most convenient.
 
-### A. Przez Wi-Fi (zalecane)
+### A. Over Wi-Fi (recommended)
 
-1. Na ekranie auta połącz boks z Wi-Fi (Ustawienia → Wi-Fi) — tą samą siecią co komputer
-   (w domu albo hotspot z telefonu).
-2. Odczytaj IP boksa (Ustawienia → Wi-Fi → nazwa sieci albo lista klientów w routerze).
-3. Połącz się — port to zawsze **65535**:
+1. On the car screen, connect the box to Wi-Fi (Settings → Wi-Fi) — the same network as your computer
+   (at home, or your phone's hotspot).
+2. Find the box's IP (Settings → Wi-Fi → network name, or the client list in your router).
+3. Connect — the port is always **65535**:
 
 ```bash
 adb connect 192.168.1.50:65535
-adb devices                          # powinno pokazać: 192.168.1.50:65535  device
+adb devices                          # should show: 192.168.1.50:65535  device
 ```
 
-adb przez sieć działa **bez autoryzacji** (nie ma okienka „Zezwolić na debugowanie?”),
-więc trzymaj boks tylko w zaufanych sieciach.
+Network adb works **without authorization** (no "Allow USB debugging?" prompt),
+so keep the box on trusted networks only.
 
-### B. Przez kabel USB (gdy Wi-Fi nie wchodzi w grę)
+### B. Over USB cable (when Wi-Fi is not an option)
 
-Port USB boksa normalnie udaje iPhone'a dla CarPlay, więc komputer go nie widzi jako urządzenia adb.
-Przełącza się to w ukrytym menu producenta:
+The box's USB port normally pretends to be an iPhone for CarPlay, so a computer doesn't see it as an adb device.
+This is switched in the vendor's hidden menu:
 
-1. Ustawienia → Informacje → **5×** stuknij w wersję systemu → *Engineering Mode*.
-2. *Factory production setup* → kod **126** → *Back Entry* → **ADB USB Switch**.
-3. Podłącz boks kablem do komputera:
+1. Settings → About → tap the system version **5×** → *Engineering Mode*.
+2. *Factory production setup* → code **126** → *Back Entry* → **ADB USB Switch**.
+3. Connect the box to the computer with a cable:
 
 ```bash
-adb devices                          # urządzenie „Play2VideoPro-…”
+adb devices                          # device "Play2VideoPro-…"
 ```
 
-Ten sam przełącznik ustawia też komenda (przydatna, żeby wrócić do Wi-Fi, gdy już masz adb):
+The same switch can be set with a command (handy for switching back to Wi-Fi once you have adb):
 
 ```bash
-adb shell setprop persist.ly.adb.config usb    # adb po kablu
-adb shell setprop persist.ly.adb.config wifi   # adb przez sieć, USB znów dla CarPlay (domyślnie)
+adb shell setprop persist.ly.adb.config usb    # adb over cable
+adb shell setprop persist.ly.adb.config wifi   # adb over network, USB back to CarPlay (default)
 ```
 
-> **Ważne:** w trybie adb po USB **CarPlay / Android Auto w aucie nie działa**. Po skończonej
-> konfiguracji wróć do `wifi` (menu albo komenda wyżej) i zrestartuj boks, zanim podłączysz go do auta.
+> **Important:** in USB adb mode **CarPlay / Android Auto in the car does not work**. When you're done,
+> switch back to `wifi` (menu or the command above) and reboot the box before connecting it to the car.
 
-### Podgląd ekranu na komputerze
+### Screen mirroring on the computer
 
-[scrcpy](https://github.com/Genymobile/scrcpy) pokazuje i steruje ekranem boksa z komputera
-(Cmd+C / Cmd+V działa między komputerem a boksem — przydatne do wklejania adresów i tokenów):
+[scrcpy](https://github.com/Genymobile/scrcpy) shows and controls the box's screen from your computer
+(Cmd/Ctrl+C / V works between computer and box — handy for pasting addresses and tokens):
 
 ```bash
 scrcpy -s 192.168.1.50:65535 --no-audio
 ```
 
-## 2. Skrypt
+## 2. Script
 
 ```bash
-./build.sh                                   # albo pobierz APK z Releases do build/
-tools/ottocast.sh 192.168.1.50 status        # co jest ustawione
-tools/ottocast.sh 192.168.1.50 install       # zezwala na instalację APK i instaluje launcher
-tools/ottocast.sh 192.168.1.50 home          # Auto Launcher jako ekran główny
-tools/ottocast.sh 192.168.1.50 timezone Europe/Warsaw
-tools/ottocast.sh 192.168.1.50 faster        # animacje 0.5× (opcjonalnie)
-tools/ottocast.sh 192.168.1.50 debloat       # wyłącza zbędne aplikacje (opcjonalnie)
-tools/ottocast.sh 192.168.1.50 ha ha.env     # ustawienia Home Assistant (opcjonalnie)
+./build.sh                                   # or download the APK from Releases into build/
+tools/ottocast.sh 192.168.1.50 status        # what is set
+tools/ottocast.sh 192.168.1.50 install       # allows APK installs and installs the launcher
+tools/ottocast.sh 192.168.1.50 home          # Auto Launcher as the home screen
+tools/ottocast.sh 192.168.1.50 timezone Europe/Berlin
+tools/ottocast.sh 192.168.1.50 faster        # 0.5× animations (optional)
+tools/ottocast.sh 192.168.1.50 debloat       # disables unneeded apps (optional)
+tools/ottocast.sh 192.168.1.50 ha ha.env     # Home Assistant settings (optional)
 ```
 
-Cofnięcie wszystkiego (launcher producenta wraca jako ekran główny):
+Undo everything (the vendor launcher becomes the home screen again):
 
 ```bash
 tools/ottocast.sh 192.168.1.50 undo
 ```
 
-## 3. Co robi każdy krok (ręczne komendy)
+## 3. What each step does (manual commands)
 
-| Krok | Komenda | Cofnięcie |
+| Step | Command | Undo |
 |---|---|---|
-| Zezwolenie na instalację APK (firmware domyślnie blokuje) | `adb shell setprop persist.ly.app.install true` | `adb shell setprop persist.ly.app.install false` |
-| Instalacja launchera | `adb install -r AutoLauncher.apk` | `adb uninstall pl.kakaki.autolauncher` |
-| Ekran główny | `adb shell cmd role add-role-holder android.app.role.HOME pl.kakaki.autolauncher 0` | `adb shell cmd role add-role-holder android.app.role.HOME com.android.launcher3 0` |
-| Wyłączenie launchera producenta (firmware uruchamia go na siłę przy starcie i na Home) | `adb shell pm disable-user --user 0 com.android.launcher3` | `adb shell pm enable com.android.launcher3` |
-| Strefa czasowa (fabrycznie bywa Africa/Blantyre → zegar o godzinę obok) | `adb shell setprop persist.sys.timezone Europe/Warsaw` | ta sama komenda z poprzednią wartością |
-| Szybsze animacje | `adb shell settings put global window_animation_scale 0.5` (też `transition_animation_scale`, `animator_duration_scale`) | wartość `1.0` |
-| Wyłączenie zbędnych aplikacji | `adb shell pm disable-user --user 0 <pakiet>` | `adb shell pm enable <pakiet>` |
+| Allow APK installs (blocked by the firmware by default) | `adb shell setprop persist.ly.app.install true` | `adb shell setprop persist.ly.app.install false` |
+| Install the launcher | `adb install -r AutoLauncher.apk` | `adb uninstall pl.kakaki.autolauncher` |
+| Home screen | `adb shell cmd role add-role-holder android.app.role.HOME pl.kakaki.autolauncher 0` | `adb shell cmd role add-role-holder android.app.role.HOME com.android.launcher3 0` |
+| Disable the vendor launcher (the firmware force-starts it at boot and on Home) | `adb shell pm disable-user --user 0 com.android.launcher3` | `adb shell pm enable com.android.launcher3` |
+| Time zone (factory default may be Africa/Blantyre → clock off by an hour) | `adb shell setprop persist.sys.timezone Europe/Berlin` | the same command with the previous value |
+| Faster animations | `adb shell settings put global window_animation_scale 0.5` (also `transition_animation_scale`, `animator_duration_scale`) | value `1.0` |
+| Disable unneeded apps | `adb shell pm disable-user --user 0 <package>` | `adb shell pm enable <package>` |
 
-Pakiety wyłączane przez `debloat`: `com.cartizan.appstore` (sklep producenta),
-`com.android.bips`, `com.android.printservice.recommendation` (drukowanie),
-`com.nst.iptvsmarterstvbox` (preinstalowany odtwarzacz IPTV).
+Packages disabled by `debloat`: `com.cartizan.appstore` (vendor app store),
+`com.android.bips`, `com.android.printservice.recommendation` (printing),
+`com.nst.iptvsmarterstvbox` (preinstalled IPTV player).
 
-## 4. Dobrze wiedzieć
+## 4. Good to know
 
-- **Kabel USB = CarPlay.** Po konfiguracji ustaw adb z powrotem na Wi-Fi (`persist.ly.adb.config wifi`),
-  inaczej boks nie połączy się z autem.
-- **Widżety aplikacji Home Assistant nie działają** — menedżer tła Allwinnera (AWBMS)
-  blokuje im broadcasty, a zmiana białej listy wymaga roota. Stąd własne kafelki HA w launcherze.
-- **Gdy coś pójdzie nie tak** i boks nie ma ekranu głównego: `tools/ottocast.sh <IP> undo`
-  albo ręcznie `adb shell pm enable com.android.launcher3`.
+- **USB cable = CarPlay.** After setup, set adb back to Wi-Fi (`persist.ly.adb.config wifi`),
+  otherwise the box won't connect to the car.
+- **Home Assistant app widgets don't work** — Allwinner's background manager (AWBMS)
+  blocks their broadcasts, and changing the whitelist requires root. Hence the launcher's own HA tiles.
+- **If something goes wrong** and the box has no home screen: `tools/ottocast.sh <IP> undo`
+  or manually `adb shell pm enable com.android.launcher3`.

@@ -34,6 +34,6 @@ public class ConfigReceiver extends BroadcastReceiver {
             done.append(done.length() == 0 ? "" : ", ").append(k);
         }
         e.commit();
-        setResultData(done.length() == 0 ? "nic nie zmieniono" : "zapisano: " + done);
+        setResultData(done.length() == 0 ? "nothing changed" : "saved: " + done);
     }
 }

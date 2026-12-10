@@ -1,0 +1,113 @@
+# Auto Launcher
+
+[English](README.md) · [Polski](README.pl.md) · **Deutsch**
+
+Ein schlanker, schneller Android-Launcher für Multimedia-Boxen im Auto (CarPlay / Android Auto → Android)
+und Tablets im Auto — mit eingebauten **Home-Assistant**-Kacheln: Tor und Garage direkt vom
+Autobildschirm öffnen, auch von unterwegs.
+
+![Apps](docs/screenshots/de/01-apps.png)
+
+> Unabhängiges Projekt, nicht verbunden mit Ottocast, Apple, Google oder Home Assistant.
+> Produktnamen dienen nur der Beschreibung der Kompatibilität.
+
+## Wo es läuft
+
+- **Ottocast Play2Video Pro** (Android 12, Allwinner H618, Bildschirm 1920×720) — hier entstanden
+  und täglich im Einsatz. Anleitung und Skript: [docs/ottocast.de.md](docs/ottocast.de.md).
+- **Tablets und andere Geräte mit Android 10+** im Querformat — das Layout passt sich dem Bildschirm an
+  (getestet im Tablet-Emulator mit 2560×1600).
+
+## Funktionen
+
+**Startbildschirm**
+- große Uhr und Datum, Verknüpfungen (Play Store, WLAN, Bluetooth, Einstellungen)
+- RAM, Speicher, CPU-Temperatur, Laufzeit, WLAN-Signalstärke
+- App-Raster: Favoriten zuerst, Apps ausblenden, Reihenfolge per **Drag & Drop**
+- Menü bei langem Drücken: Favorit, ausblenden, App-Info, deinstallieren
+
+| Apps bearbeiten | App-Menü |
+|---|---|
+| ![Bearbeiten](docs/screenshots/de/04-apps-edit.png) | ![Menü](docs/screenshots/de/07-menu.png) |
+
+**Android-Widgets** — das Widget-Panel nimmt normale Widgets beliebiger Apps auf (Uhr, Wetter,
+Musik, Home Assistant…), groß oder mittel und in eigener Reihenfolge. Auf Tablets und den meisten
+Geräten funktionieren sie ganz normal.
+
+**Home-Assistant-Kacheln (REST-API / Webhook)**
+- Live-Status (alle 5 s): offen / geschlossen / in Bewegung, an / aus
+- Tippen zum Umschalten; Tore und Schlösser erfordern **3 Sekunden Halten** (damit nichts versehentlich öffnet)
+- zuerst das Heimnetz, sonst die externe Adresse (z. B. Nabu Casa) — funktioniert auch über den Handy-Hotspot
+- große oder mittlere Kacheln (zwei übereinander), in einem Panel mit Android-Widgets
+- alles auf dem Bildschirm einstellbar: Entitätenliste mit Suche, Name, Größe, Reihenfolge
+
+| Widgets | Widgets bearbeiten |
+|---|---|
+| ![Widgets](docs/screenshots/de/02-widgets.png) | ![Widgets bearbeiten](docs/screenshots/de/03-widgets-edit.png) |
+
+**Sprachen** — Deutsch, Englisch, Polnisch (nach Systemsprache).
+
+**Aussehen** — 8 Designs (Nacht, Graphit, Ozean, Sonnenuntergang, Wald, Violett, OLED-Schwarz, Hintergrundbild).
+
+![Designs](docs/screenshots/de/06-themes.png)
+
+## Installation
+
+1. `AutoLauncher.apk` unter [Releases](../../releases) herunterladen oder selbst bauen (siehe unten).
+2. Installieren: `adb install AutoLauncher.apk` (oder die Datei auf dem Gerät öffnen und Installation aus dieser Quelle erlauben).
+3. **Home** drücken und **Auto Launcher** als Startbildschirm wählen
+   (oder Einstellungen → Apps → Standard-Apps → Startbildschirm).
+
+Auf Boxen, die ihren eigenen Launcher erzwingen (z. B. Ottocast), siehe [docs/ottocast.de.md](docs/ottocast.de.md).
+
+## Home Assistant
+
+Im Widget-Panel: **Stift → blaues Haus-Symbol**. Einzugeben:
+
+- Heimadresse (z. B. `http://192.168.1.10:8123`) und optional eine externe (z. B. Nabu Casa),
+- ein **langlebiges Zugangstoken** (HA → Profil → Sicherheit → Langlebige Zugangstoken),
+- optional Webhooks — ein Ausweichweg ohne Token.
+
+Lange Adressen muss man nicht am Autobildschirm tippen — man kann sie per adb vom Computer senden:
+
+```bash
+cp tools/ha.env.example ha.env   # Werte ausfüllen
+tools/ha-config.sh ha.env
+```
+
+Kacheln lassen sich genauso senden (`HA_TILES`, `HA_MEDIUM` — siehe `tools/ha.env.example`).
+Die Daten bleiben nur auf dem Gerät (im Code gibt es keine Adressen oder Schlüssel). Der
+Konfigurationsempfänger nimmt Daten nur über adb an — andere Apps können die HA-Adresse nicht ändern.
+
+> **Warum eigene Kacheln, wenn der Launcher Widgets kann?** Auf einem Tablet fügt man einfach das
+> offizielle Widget der Home-Assistant-App hinzu. Auf Ottocast (und anderen Allwinner-Boxen) stellt der
+> Hintergrundmanager AWBMS (`blockBroadcast: true`) Apps außerhalb der Whitelist des Herstellers keine
+> Broadcasts zu — deren Widgets bleiben leer, aktualisieren sich nicht und reagieren nicht auf Tippen;
+> die Liste lässt sich nur mit Root ändern. Deshalb hat der Launcher eingebaute Kacheln, die direkt mit
+> HA sprechen: per REST-API mit Token (Live-Status) oder ohne Token per Webhook.
+
+## Bauen
+
+Ohne Gradle — es genügen das Android SDK (build-tools 36, Plattform 37) und ein JDK (z. B. aus Android Studio):
+
+```bash
+./build.sh                  # → build/AutoLauncher.apk
+adb install -r build/AutoLauncher.apk
+```
+
+Beim ersten Build entsteht ein Test-Signaturschlüssel `keys/launcher.jks` (nicht in git).
+
+Demo-Modus für Screenshots (Beispielkacheln, ohne HA-Verbindung):
+
+```bash
+adb shell am start -n pl.kakaki.autolauncher/.MainActivity --ez demo true
+```
+
+## Sicherheit im Auto
+
+Während der Fahrt keine Videos ansehen und den Bildschirm nicht bedienen — das ist gefährlich und in
+vielen Ländern verboten. Videos nur im Stand oder für Mitfahrer.
+
+## Lizenz
+
+[MIT](LICENSE)

@@ -92,17 +92,17 @@ class HaPanel {
     static boolean demo;
 
     private static final String[][] DEMO = {
-            {"cover.brama", "Brama", "3", "closed"},
-            {"cover.garaz", "Garaż", "3", "open"},
-            {"light.salon", "Salon", "0", "on"},
-            {"light.taras", "Taras", "0", "off"},
-            {"lock.furtka", "Furtka", "3", "locked"},
+            {"cover.brama", "demo_gate", "3", "closed"},
+            {"cover.garaz", "demo_garage", "3", "open"},
+            {"light.salon", "demo_living", "0", "on"},
+            {"light.taras", "demo_terrace", "0", "off"},
+            {"lock.furtka", "demo_wicket", "3", "locked"},
     };
 
     List<Tile> tiles() {
         List<Tile> out = new ArrayList<>();
         if (demo) {
-            for (String[] d : DEMO) out.add(new Tile(d[0], d[1], Integer.parseInt(d[2])));
+            for (String[] d : DEMO) out.add(new Tile(d[0], act.getString(act.getResources().getIdentifier(d[1], "string", act.getPackageName())), Integer.parseInt(d[2])));
             return out;
         }
         String raw = prefs.getString(KEY_TILES, null);
@@ -152,7 +152,7 @@ class HaPanel {
     private String request(String method, String path, String body) throws Exception {
         String local = pref(KEY_LOCAL), remote = pref(KEY_REMOTE);
         String[] bases = preferred == 0 ? new String[]{local, remote} : new String[]{remote, local};
-        Exception last = new Exception("brak adresu HA");
+        Exception last = new Exception(act.getString(R.string.ha_no_address));
         for (String base : bases) {
             if (base.isEmpty()) continue;
             try {
@@ -223,7 +223,7 @@ class HaPanel {
             }
             return null;
         }
-        if (!hasToken()) return webhook(entity) ? null : "brak połączenia z HA";
+        if (!hasToken()) return webhook(entity) ? null : act.getString(R.string.ha_offline);
         String domain = entity.substring(0, entity.indexOf('.'));
         String service;
         switch (domain) {
@@ -243,9 +243,9 @@ class HaPanel {
             request("POST", "/api/services/" + service, "{\"entity_id\":\"" + entity + "\"}");
             return null;
         } catch (SecurityException e) {
-            return "zły token HA";
+            return act.getString(R.string.ha_bad_token);
         } catch (Exception e) {
-            return "brak połączenia z HA";
+            return act.getString(R.string.ha_offline);
         }
     }
 
@@ -325,20 +325,20 @@ class HaPanel {
         return R.drawable.ic_power;
     }
 
-    private static String stateText(String entity, JSONObject st) {
+    private String stateText(String entity, JSONObject st) {
         if (st == null) return "";
         String s = st.optString("state");
         switch (s) {
-            case "open": return "Otwarta";
-            case "closed": return "Zamknięta";
-            case "opening": return "Otwiera się…";
-            case "closing": return "Zamyka się…";
-            case "on": return "Włączone";
-            case "off": return "Wyłączone";
-            case "locked": return "Zamknięte na klucz";
-            case "unlocked": return "Otwarte";
-            case "unavailable": return "Niedostępne";
-            case "unknown": return "Nieznany stan";
+            case "open": return act.getString(R.string.st_open);
+            case "closed": return act.getString(R.string.st_closed);
+            case "opening": return act.getString(R.string.st_opening);
+            case "closing": return act.getString(R.string.st_closing);
+            case "on": return act.getString(R.string.st_on);
+            case "off": return act.getString(R.string.st_off);
+            case "locked": return act.getString(R.string.st_locked);
+            case "unlocked": return act.getString(R.string.st_unlocked);
+            case "unavailable": return act.getString(R.string.st_unavailable);
+            case "unknown": return act.getString(R.string.st_unknown);
             default: return entity.startsWith("script.") || entity.startsWith("scene.") ? "" : s;
         }
     }
@@ -379,8 +379,8 @@ class HaPanel {
         state.setGravity(Gravity.CENTER);
         t.addView(state, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final String idle = editing ? "dotknij, aby edytować"
-                : tile.hold > 0 ? "przytrzymaj " + tile.hold + " s" : "dotknij, aby przełączyć";
+        final String idle = editing ? act.getString(R.string.hint_edit)
+                : tile.hold > 0 ? act.getString(R.string.hint_hold, tile.hold) : act.getString(R.string.hint_tap);
         TextView hint = new TextView(act);
         hint.setText(idle);
         hint.setTextColor(0x80FFFFFF);
@@ -424,12 +424,12 @@ class HaPanel {
         Runnable fire = () -> {
             busy[0] = true;
             t.setBackground(card(0x40FFFFFF));
-            hint.setText("wysyłam…");
+            hint.setText(R.string.sending);
             new Thread(() -> {
                 String err = toggle(tile.entity);
                 ui.post(() -> {
                     t.setBackground(card(err == null ? 0xFF1E7D4F : 0xFFB3261E));
-                    hint.setText(err == null ? "wysłano ✓" : err);
+                    hint.setText(err == null ? act.getString(R.string.sent) : err);
                     ui.postDelayed(() -> {
                         busy[0] = false;
                         hint.setText(idle);
@@ -457,7 +457,7 @@ class HaPanel {
                 return;
             }
             t.setBackground(card(blend(TILE_BG, 0xCC1E7D4F, 1f - left / (float) holdMs)));
-            hint.setText("trzymaj… " + (int) Math.ceil(left / 1000.0));
+            hint.setText(act.getString(R.string.holding, (int) Math.ceil(left / 1000.0)));
             t.postDelayed(tick[0], 50);
         };
         t.setOnTouchListener((v, e) -> {
@@ -485,7 +485,7 @@ class HaPanel {
 
     /** Karta widoczna tylko w trybie edycji: dodanie kafelka HA. */
     View addTileCard() {
-        TextView add = dashed("+\nPrzycisk HA");
+        TextView add = dashed(act.getString(R.string.add_ha_button));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT);
         lp.rightMargin = dp(12);
         add.setLayoutParams(lp);
@@ -549,22 +549,21 @@ class HaPanel {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(8), dp(24), dp(8));
         TextView info = new TextView(act);
-        info.setText("Wszystko zostaje tylko na tym boksie. Token: Home Assistant → Profil → Bezpieczeństwo → "
-                + "Tokeny długoterminowe. Najpierw używany jest adres w domu, potem zdalny.");
+        info.setText(act.getString(R.string.ha_info));
         info.setTextColor(0xCCFFFFFF);
         box.addView(info);
-        EditText local = field(box, "Adres w domu", KEY_LOCAL, "http://192.168.x.x:8123", false);
-        EditText remote = field(box, "Adres zdalny (np. Nabu Casa)", KEY_REMOTE, "https://….ui.nabu.casa", false);
-        EditText in = field(box, "Token", KEY_TOKEN, "token", true);
-        EditText hl = field(box, "Webhook w domu (opcjonalnie, gdy brak tokenu)", KEY_HOOK_LOCAL,
+        EditText local = field(box, act.getString(R.string.ha_local), KEY_LOCAL, "http://192.168.x.x:8123", false);
+        EditText remote = field(box, act.getString(R.string.ha_remote), KEY_REMOTE, "https://….ui.nabu.casa", false);
+        EditText in = field(box, act.getString(R.string.ha_token), KEY_TOKEN, "token", true);
+        EditText hl = field(box, act.getString(R.string.ha_hook_local), KEY_HOOK_LOCAL,
                 "http://…/api/webhook/…", true);
-        EditText hc = field(box, "Webhook zdalny (opcjonalnie, np. hooks.nabu.casa)", KEY_HOOK_CLOUD,
+        EditText hc = field(box, act.getString(R.string.ha_hook_cloud), KEY_HOOK_CLOUD,
                 "https://hooks.nabu.casa/…", true);
         android.widget.ScrollView sv = new android.widget.ScrollView(act);
         sv.addView(box);
-        dialog().setTitle("Połączenie z Home Assistant")
+        dialog().setTitle(R.string.ha_connection)
                 .setView(sv)
-                .setPositiveButton("Zapisz", (d, w) -> {
+                .setPositiveButton(R.string.save, (d, w) -> {
                     String tok = in.getText().toString().trim();
                     prefs.edit().putString(KEY_TOKEN, tok)
                             .putString(KEY_LOCAL, local.getText().toString().trim())
@@ -579,11 +578,11 @@ class HaPanel {
                         String msg;
                         try {
                             request("GET", "/api/", null);
-                            msg = "Połączono z Home Assistant ✓";
+                            msg = act.getString(R.string.ha_ok);
                         } catch (SecurityException e) {
-                            msg = "Home Assistant odrzucił token";
+                            msg = act.getString(R.string.ha_rejected);
                         } catch (Exception e) {
-                            msg = "Brak połączenia z Home Assistant";
+                            msg = act.getString(R.string.ha_unreachable);
                         }
                         String m = msg;
                         ui.post(() -> {
@@ -593,12 +592,12 @@ class HaPanel {
                         });
                     }).start();
                 })
-                .setNeutralButton("Wyczyść wszystko", (d, w) -> {
+                .setNeutralButton(R.string.clear_all, (d, w) -> {
                     prefs.edit().remove(KEY_TOKEN).remove(KEY_LOCAL).remove(KEY_REMOTE)
                             .remove(KEY_HOOK_LOCAL).remove(KEY_HOOK_CLOUD).apply();
                     configChanged();
                 })
-                .setNegativeButton("Anuluj", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -624,9 +623,9 @@ class HaPanel {
                     return pa != pb ? pa - pb : a[1].compareToIgnoreCase(b[1]);
                 });
             } catch (SecurityException e) {
-                err = "Home Assistant odrzucił token";
+                err = act.getString(R.string.ha_rejected);
             } catch (Exception e) {
-                err = "Brak połączenia z Home Assistant";
+                err = act.getString(R.string.ha_unreachable);
             }
             String e2 = err;
             ui.post(() -> {
@@ -644,7 +643,7 @@ class HaPanel {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), 0);
         EditText search = new EditText(act);
-        search.setHint("szukaj (np. brama, garaż)");
+        search.setHint(R.string.search_hint);
         search.setSingleLine(true);
         box.addView(search);
         ListView list = new ListView(act);
@@ -654,7 +653,7 @@ class HaPanel {
         ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, labels);
         list.setAdapter(ad);
         box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
-        AlertDialog d = dialog().setTitle("Wybierz encję").setView(box).setNegativeButton("Anuluj", null).create();
+        AlertDialog d = dialog().setTitle(R.string.pick_entity).setView(box).setNegativeButton(R.string.cancel, null).create();
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -693,17 +692,17 @@ class HaPanel {
         ent.setTextColor(0x99FFFFFF);
         box.addView(ent);
         EditText name = new EditText(act);
-        name.setHint("nazwa na kafelku");
+        name.setHint(R.string.tile_name);
         name.setSingleLine(true);
         name.setText(tile.label);
         box.addView(name);
         CheckBox hold = new CheckBox(act);
-        hold.setText("Wymagaj przytrzymania 3 s (bramy, zamki)");
+        hold.setText(act.getString(R.string.require_hold));
         hold.setChecked(tile.hold > 0);
         box.addView(hold);
-        dialog().setTitle(isNew ? "Nowy przycisk HA" : "Edytuj przycisk")
+        dialog().setTitle(isNew ? act.getString(R.string.new_ha_button) : act.getString(R.string.edit_button))
                 .setView(box)
-                .setPositiveButton("Zapisz", (d, w) -> {
+                .setPositiveButton(R.string.save, (d, w) -> {
                     List<Tile> list = tiles();
                     String label = name.getText().toString().trim();
                     Tile nt = new Tile(tile.entity, label.isEmpty() ? tile.entity : label, hold.isChecked() ? 3 : 0);
@@ -719,7 +718,7 @@ class HaPanel {
                     onChanged.run();
                     refreshNow();
                 })
-                .setNegativeButton("Anuluj", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 

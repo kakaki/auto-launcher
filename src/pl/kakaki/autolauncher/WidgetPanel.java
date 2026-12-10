@@ -269,7 +269,7 @@ class WidgetPanel {
         grip.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         grip.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
         grip.setBackground(card(0x99000000));
-        grip.setContentDescription("Przeciągnij");
+        grip.setContentDescription(act.getString(R.string.drag));
         grip.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return true;
             dragKey = key;
@@ -287,7 +287,7 @@ class WidgetPanel {
         sz.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         sz.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
         sz.setBackground(card(0xCC1E5A8C));
-        sz.setContentDescription(medium ? "Duży" : "Średni");
+        sz.setContentDescription(act.getString(medium ? R.string.size_large : R.string.size_medium));
         sz.setOnClickListener(v -> toggleSize(key));
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(dp(56), h);
         sl.leftMargin = sl.rightMargin = dp(4);
@@ -390,7 +390,7 @@ class WidgetPanel {
 
     private View addCard() {
         TextView t = new TextView(act);
-        t.setText("+\nWidżet Androida");
+        t.setText(R.string.add_android_widget);
         t.setTextColor(0xB3FFFFFF);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         t.setGravity(Gravity.CENTER);
@@ -415,7 +415,7 @@ class WidgetPanel {
         } catch (Exception e) {
             host.deleteAppWidgetId(pendingId);
             pendingId = -1;
-            Toast.makeText(act, "Brak systemowego wyboru widżetów", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, R.string.no_widget_picker, Toast.LENGTH_SHORT).show();
         }
     }
 
