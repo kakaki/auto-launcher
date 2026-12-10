@@ -104,5 +104,11 @@ Pakiety wyłączane przez `debloat`: `com.cartizan.appstore` (sklep producenta),
   inaczej boks nie połączy się z autem.
 - **Widżety aplikacji Home Assistant nie działają** — menedżer tła Allwinnera (AWBMS)
   blokuje im broadcasty, a zmiana białej listy wymaga roota. Stąd własne kafelki HA w launcherze.
+- **Brama przy powrocie** potrzebuje nazwy sieci Wi-Fi, a Android podaje ją tylko z uprawnieniem
+  do lokalizacji (`tools/ottocast.sh … install` je nadaje).
+- **Pasek muzyki i powiadomienia z HA** wymagają dostępu do powiadomień:
+  `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
+  (cofnięcie: `disallow_listener`).
+- **Przed resetem lub przy nowym boksie** zapisz ustawienia: `tools/backup.sh export` (potem `import`).
 - **Gdy coś pójdzie nie tak** i boks nie ma ekranu głównego: `tools/ottocast.sh <IP> undo`
   albo ręcznie `adb shell pm enable com.android.launcher3`.

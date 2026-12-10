@@ -11,3 +11,6 @@ keys/
 
 # lokalne ustawienia HA (adresy, token, webhooki)
 *.env
+# settings backups contain the HA token
+*backup*.json
+auto-launcher*.json

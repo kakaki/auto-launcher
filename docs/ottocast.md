@@ -104,5 +104,11 @@ Packages disabled by `debloat`: `com.cartizan.appstore` (vendor app store),
   otherwise the box won't connect to the car.
 - **Home Assistant app widgets don't work** — Allwinner's background manager (AWBMS)
   blocks their broadcasts, and changing the whitelist requires root. Hence the launcher's own HA tiles.
+- **Gate on arrival** needs the Wi-Fi name, which Android reveals only with location permission
+  (`tools/ottocast.sh … install` grants it).
+- **Music bar and HA notifications** need notification access:
+  `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
+  (undo: `disallow_listener`).
+- **Before a factory reset or a new box** save your settings: `tools/backup.sh export` (then `import`).
 - **If something goes wrong** and the box has no home screen: `tools/ottocast.sh <IP> undo`
   or manually `adb shell pm enable com.android.launcher3`.

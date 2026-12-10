@@ -104,5 +104,11 @@ Von `debloat` deaktivierte Pakete: `com.cartizan.appstore` (Hersteller-App-Store
   sonst verbindet sich die Box nicht mit dem Auto.
 - **Widgets der Home-Assistant-App funktionieren nicht** — der Allwinner-Hintergrundmanager (AWBMS)
   blockiert ihre Broadcasts, und die Whitelist lässt sich nur mit Root ändern. Daher die eigenen HA-Kacheln im Launcher.
+- **Tor bei Ankunft** braucht den WLAN-Namen, den Android nur mit Standortberechtigung liefert
+  (`tools/ottocast.sh … install` erteilt sie).
+- **Musikleiste und HA-Benachrichtigungen** benötigen Benachrichtigungszugriff:
+  `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
+  (rückgängig: `disallow_listener`).
+- **Vor einem Zurücksetzen oder bei einer neuen Box** Einstellungen sichern: `tools/backup.sh export` (danach `import`).
 - **Wenn etwas schiefgeht** und die Box keinen Startbildschirm hat: `tools/ottocast.sh <IP> undo`
   oder manuell `adb shell pm enable com.android.launcher3`.

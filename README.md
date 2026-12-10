@@ -29,6 +29,7 @@ from the car screen, even when you're away from home.
 - RAM, storage, CPU temperature, uptime, Wi-Fi signal strength
 - app grid: favorites first, hiding apps, reorder by **drag & drop**
 - long-press menu: favorite, hide, app info, uninstall
+- **folders**: long-press an app → *Add to folder*; the folder opens as a small window
 
 | Editing apps | App menu |
 |---|---|
@@ -44,10 +45,25 @@ devices they work as usual.
 - home network first, remote address (e.g. Nabu Casa) as fallback — works over your phone's hotspot
 - large or medium tiles (two stacked), in one panel with Android widgets
 - everything is set up on screen: entity list with search, name, size, order
+- also **sensors** (temperature, humidity, door/window), **cameras** (snapshot, tap for full screen),
+  **scenes and scripts** (one tap)
 
 | Widgets | Editing widgets |
 |---|---|
 | ![Widgets](docs/screenshots/en/02-widgets.png) | ![Editing widgets](docs/screenshots/en/03-widgets-edit.png) |
+
+**Driving mode** (car button) — up to 4 big buttons (HA tiles or apps) filling the whole panel.
+
+**On screen** (settings: pencil → gear)
+- **Gate on arrival** — when the device joins your home Wi-Fi, a large *Open gate?* banner appears.
+  Nothing opens by itself: you still have to hold the button for 2 seconds.
+- **Now playing** — title, cover and ⏮ ⏯ ⏭ of any music app, in the left panel.
+- **Home Assistant notifications** — messages from the HA companion app shown as a banner
+  (e.g. *Gate open for 10 minutes*). Music and notifications need notification access
+  (Android setting; nothing is sent anywhere).
+- **Weather** under the date, from a Home Assistant `weather.*` entity.
+- **Night mode** — by the hour or always: OLED black theme and a dimmed screen.
+- **Backup** — export / import of all settings to a file (or over adb: `tools/backup.sh`).
 
 **Languages** — English, Polish, German (follows the system language).
 
@@ -79,6 +95,19 @@ cp tools/ha.env.example ha.env   # fill in the values
 tools/ha-config.sh ha.env
 ```
 
+Backup and restore of all settings (the file contains the HA token — keep it private):
+
+```bash
+tools/backup.sh export my-launcher.json
+tools/backup.sh import my-launcher.json
+```
+
+Notification access (music bar, HA notifications) can be granted in Android settings or over adb:
+
+```bash
+adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService
+```
+
 Tiles can be sent the same way (`HA_TILES`, `HA_MEDIUM` — see `tools/ha.env.example`).
 Data stays on the device only (there are no addresses or keys in the code). The config receiver
 accepts data only from adb — other apps cannot change the HA address.
@@ -106,6 +135,8 @@ Demo mode for screenshots (sample tiles, no HA connection):
 ```bash
 adb shell am start -n pl.kakaki.autolauncher/.MainActivity --ez demo true
 ```
+
+Add `--ez arrive true` or `--ez notify true` to show the arrival or notification banner.
 
 ## Safety in the car
 

@@ -29,6 +29,7 @@ Lekki, szybki launcher na Androida do samochodowych boksów multimedialnych
 - RAM, dysk, temperatura CPU, czas pracy, siła sygnału Wi-Fi
 - siatka aplikacji: ulubione na początku, ukrywanie, kolejność przez **przeciąganie**
 - menu po przytrzymaniu: ulubione, ukryj, informacje, odinstaluj
+- **foldery**: przytrzymaj aplikację → *Dodaj do folderu*; folder otwiera się jako małe okno
 
 | Edycja aplikacji | Menu aplikacji |
 |---|---|
@@ -44,10 +45,25 @@ Na tabletach i większości urządzeń działają normalnie.
 - najpierw sieć domowa, a gdy jej nie ma — adres zdalny (np. Nabu Casa), więc działa z hotspotu w telefonie
 - kafelki duże albo średnie (dwa jeden pod drugim), w jednym panelu z widżetami Androida
 - wszystko ustawiane na ekranie: lista encji z wyszukiwarką, nazwa, rozmiar, kolejność
+- także **czujniki** (temperatura, wilgotność, drzwi/okna), **kamery** (podgląd, dotknięcie — pełny ekran),
+  **sceny i skrypty** (jedno dotknięcie)
 
 | Widżety | Edycja widżetów |
 |---|---|
 | ![Widżety](docs/screenshots/pl/02-widzety.png) | ![Edycja widżetów](docs/screenshots/pl/03-widzety-edycja.png) |
+
+**Tryb jazdy** (przycisk z autem) — do 4 dużych przycisków (kafelki HA albo aplikacje) na cały panel.
+
+**Na ekranie** (ustawienia: ołówek → zębatka)
+- **Brama przy powrocie** — gdy urządzenie połączy się z domowym Wi-Fi, pojawia się duży baner
+  *Otworzyć bramę?*. Nic nie otwiera się samo: trzeba przytrzymać przycisk przez 2 sekundy.
+- **Teraz gra** — tytuł, okładka i ⏮ ⏯ ⏭ z dowolnej aplikacji muzycznej, w lewym panelu.
+- **Powiadomienia z Home Assistant** — wiadomości z aplikacji HA jako baner
+  (np. *Brama otwarta od 10 minut*). Muzyka i powiadomienia wymagają dostępu do powiadomień
+  (ustawienie Androida; nic nie jest nigdzie wysyłane).
+- **Pogoda** pod datą, z encji `weather.*` w Home Assistant.
+- **Tryb nocny** — wg godzin albo zawsze: motyw Czerń OLED i przyciemniony ekran.
+- **Kopia ustawień** — eksport / import wszystkich ustawień do pliku (albo przez adb: `tools/backup.sh`).
 
 **Języki** — polski, angielski, niemiecki (wg języka systemu).
 
@@ -81,6 +97,19 @@ cp tools/ha.env.example ha.env   # uzupełnij wartości
 tools/ha-config.sh ha.env
 ```
 
+Kopia i przywracanie wszystkich ustawień (plik zawiera token HA — trzymaj go prywatnie):
+
+```bash
+tools/backup.sh export moj-launcher.json
+tools/backup.sh import moj-launcher.json
+```
+
+Dostęp do powiadomień (pasek muzyki, powiadomienia HA) włączysz w ustawieniach Androida albo przez adb:
+
+```bash
+adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService
+```
+
 Dane zostają tylko na urządzeniu (w kodzie nie ma żadnych adresów ani kluczy).
 Odbiornik konfiguracji przyjmuje dane wyłącznie z adb — inne aplikacje nie mogą podmienić adresu HA.
 
@@ -107,6 +136,8 @@ Tryb demo do zrzutów ekranu (przykładowe kafelki, bez łączenia z HA):
 ```bash
 adb shell am start -n pl.kakaki.autolauncher/.MainActivity --ez demo true
 ```
+
+Dodaj `--ez arrive true` albo `--ez notify true`, żeby pokazać baner bramy lub powiadomienia.
 
 ## Bezpieczeństwo w aucie
 

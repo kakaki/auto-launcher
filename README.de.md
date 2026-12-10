@@ -27,6 +27,7 @@ Autobildschirm öffnen, auch von unterwegs.
 - RAM, Speicher, CPU-Temperatur, Laufzeit, WLAN-Signalstärke
 - App-Raster: Favoriten zuerst, Apps ausblenden, Reihenfolge per **Drag & Drop**
 - Menü bei langem Drücken: Favorit, ausblenden, App-Info, deinstallieren
+- **Ordner**: App lange drücken → *Zu Ordner hinzufügen*; der Ordner öffnet sich als kleines Fenster
 
 | Apps bearbeiten | App-Menü |
 |---|---|
@@ -42,10 +43,25 @@ Geräten funktionieren sie ganz normal.
 - zuerst das Heimnetz, sonst die externe Adresse (z. B. Nabu Casa) — funktioniert auch über den Handy-Hotspot
 - große oder mittlere Kacheln (zwei übereinander), in einem Panel mit Android-Widgets
 - alles auf dem Bildschirm einstellbar: Entitätenliste mit Suche, Name, Größe, Reihenfolge
+- auch **Sensoren** (Temperatur, Feuchtigkeit, Tür/Fenster), **Kameras** (Standbild, Tippen für Vollbild),
+  **Szenen und Skripte** (ein Tippen)
 
 | Widgets | Widgets bearbeiten |
 |---|---|
 | ![Widgets](docs/screenshots/de/02-widgets.png) | ![Widgets bearbeiten](docs/screenshots/de/03-widgets-edit.png) |
+
+**Fahrmodus** (Auto-Taste) — bis zu 4 große Tasten (HA-Kacheln oder Apps) über das ganze Panel.
+
+**Auf dem Bildschirm** (Einstellungen: Stift → Zahnrad)
+- **Tor bei Ankunft** — sobald sich das Gerät mit dem WLAN zu Hause verbindet, erscheint ein großes
+  Banner *Tor öffnen?*. Nichts öffnet sich von selbst: die Taste muss 2 Sekunden gehalten werden.
+- **Läuft gerade** — Titel, Cover und ⏮ ⏯ ⏭ jeder Musik-App, im linken Panel.
+- **Home-Assistant-Benachrichtigungen** — Nachrichten der HA-App als Banner
+  (z. B. *Tor seit 10 Minuten offen*). Musik und Benachrichtigungen benötigen Benachrichtigungszugriff
+  (Android-Einstellung; es wird nichts gesendet).
+- **Wetter** unter dem Datum, aus einer Home-Assistant-Entität `weather.*`.
+- **Nachtmodus** — nach Uhrzeit oder immer: Design OLED-Schwarz und gedimmter Bildschirm.
+- **Sicherung** — Export / Import aller Einstellungen in eine Datei (oder per adb: `tools/backup.sh`).
 
 **Sprachen** — Deutsch, Englisch, Polnisch (nach Systemsprache).
 
@@ -77,6 +93,19 @@ cp tools/ha.env.example ha.env   # Werte ausfüllen
 tools/ha-config.sh ha.env
 ```
 
+Sichern und Wiederherstellen aller Einstellungen (die Datei enthält das HA-Token — privat halten):
+
+```bash
+tools/backup.sh export mein-launcher.json
+tools/backup.sh import mein-launcher.json
+```
+
+Benachrichtigungszugriff (Musikleiste, HA-Benachrichtigungen) in den Android-Einstellungen oder per adb:
+
+```bash
+adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService
+```
+
 Kacheln lassen sich genauso senden (`HA_TILES`, `HA_MEDIUM` — siehe `tools/ha.env.example`).
 Die Daten bleiben nur auf dem Gerät (im Code gibt es keine Adressen oder Schlüssel). Der
 Konfigurationsempfänger nimmt Daten nur über adb an — andere Apps können die HA-Adresse nicht ändern.
@@ -104,6 +133,8 @@ Demo-Modus für Screenshots (Beispielkacheln, ohne HA-Verbindung):
 ```bash
 adb shell am start -n pl.kakaki.autolauncher/.MainActivity --ez demo true
 ```
+
+Mit `--ez arrive true` oder `--ez notify true` erscheint das Ankunfts- bzw. Benachrichtigungsbanner.
 
 ## Sicherheit im Auto
 

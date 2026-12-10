@@ -138,12 +138,21 @@ class WidgetPanel {
         for (HaPanel.Tile t : ha.tiles()) keys.add("ha:" + t.entity);
         for (int id : ids()) if (id > 0 && awm.getAppWidgetInfo(id) != null) keys.add("w:" + id);
         List<String> out = new ArrayList<>();
-        for (String k : prefs.getString("order", "").split("\\|")) if (keys.contains(k) && !out.contains(k)) out.add(k);
+        for (String k : widgetOrder().split("\\|")) if (keys.contains(k) && !out.contains(k)) out.add(k);
         for (String k : keys) if (!out.contains(k)) out.add(k);
         return out;
     }
 
     private String dragKey;
+    /** Kolejność widżetów — osobny klucz; wcześniej dzieliła klucz "order" z siatką aplikacji. */
+    private static final String KEY_ORDER = "w_order";
+
+    private String widgetOrder() {
+        String o = prefs.getString(KEY_ORDER, null);
+        if (o != null) return o;
+        String old = prefs.getString("order", "");
+        return old.contains("ha:") || old.contains("w:") ? old : "";
+    }
 
     /** Przenosi element na miejsce innego (przeciąganie w trybie edycji). */
     private void moveTo(String key, String target) {
@@ -151,7 +160,7 @@ class WidgetPanel {
         int j = o.indexOf(target);
         if (!o.remove(key) || j < 0) return;
         o.add(j, key);
-        prefs.edit().putString("order", TextUtils.join("|", o)).apply();
+        prefs.edit().putString(KEY_ORDER, TextUtils.join("|", o)).apply();
         rebuild();
     }
 

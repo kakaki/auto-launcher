@@ -13,6 +13,9 @@ import android.content.SharedPreferences;
  *       --es ha_token '...' --es ha_hook_local '...' --es ha_hook_cloud '...'
  *       --es ha_tiles '[{"e":"cover.brama","n":"Brama","h":3}]'
  *
+ * Kopia wszystkich ustawień (tools/backup.sh): --ez export true zwraca JSON w base64 w wyniku,
+ * --es import_b64 '<base64>' zastępuje ustawienia tymi z kopii.
+ *
  * W manifeście odbiornik wymaga uprawnienia DUMP, które ma powłoka adb, a zwykłe aplikacje nie —
  * żadna inna aplikacja na urządzeniu nie podmieni adresu HA (i nie przechwyci tokenu).
  * Pusty tekst ('') kasuje wartość; pominięty klucz zostaje bez zmian.
@@ -24,7 +27,24 @@ public class ConfigReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context ctx, Intent in) {
-        SharedPreferences.Editor e = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE).edit();
+        SharedPreferences p = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+        try {
+            if (in.getBooleanExtra("export", false)) {
+                setResultData(android.util.Base64.encodeToString(
+                        Backup.export(p).getBytes("UTF-8"), android.util.Base64.NO_WRAP));
+                return;
+            }
+            if (in.hasExtra("import_b64")) {
+                String json = new String(android.util.Base64.decode(in.getStringExtra("import_b64"),
+                        android.util.Base64.DEFAULT), "UTF-8");
+                setResultData("restored: " + Backup.restore(p, json) + " settings (restart the launcher)");
+                return;
+            }
+        } catch (Exception ex) {
+            setResultData("error: " + ex.getMessage());
+            return;
+        }
+        SharedPreferences.Editor e = p.edit();
         StringBuilder done = new StringBuilder();
         for (String k : KEYS) {
             if (!in.hasExtra(k)) continue;

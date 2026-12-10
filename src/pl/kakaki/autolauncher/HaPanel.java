@@ -54,7 +54,20 @@ class HaPanel {
     private static final String KEY_TILES = "ha_tiles";
     private static final int TILE_BG = 0x1FFFFFFF;
     private static final String[] DOMAINS = {"cover", "light", "switch", "lock", "fan", "input_boolean",
-            "script", "scene", "button", "input_button", "automation"};
+            "script", "scene", "button", "input_button", "automation", "sensor", "binary_sensor", "camera"};
+    /** Kafelki tylko do odczytu: pokazują stan, nic nie przełączają. */
+    private static boolean readOnly(String entity) {
+        return entity.startsWith("sensor.") || entity.startsWith("binary_sensor.") || entity.startsWith("camera.")
+                || entity.startsWith("weather.");
+    }
+
+    private static boolean isCamera(String entity) {
+        return entity.startsWith("camera.");
+    }
+
+    /** Ostatnie klatki kamer (camera_proxy), odświeżane co drugi cykl. */
+    private final Map<String, android.graphics.Bitmap> cams = new HashMap<>();
+    private int pollCount;
 
     private final Activity act;
     private final SharedPreferences prefs;
@@ -150,13 +163,17 @@ class HaPanel {
     // ------------------------------------------------------------ HTTP
 
     private String request(String method, String path, String body) throws Exception {
+        return new String(requestBytes(method, path, body), "UTF-8");
+    }
+
+    private byte[] requestBytes(String method, String path, String body) throws Exception {
         String local = pref(KEY_LOCAL), remote = pref(KEY_REMOTE);
         String[] bases = preferred == 0 ? new String[]{local, remote} : new String[]{remote, local};
         Exception last = new Exception(act.getString(R.string.ha_no_address));
         for (String base : bases) {
             if (base.isEmpty()) continue;
             try {
-                String r = http(method, base + path, body, base.equals(local) ? 1200 : 8000, true);
+                byte[] r = httpBytes(method, base + path, body, base.equals(local) ? 1200 : 8000, true);
                 preferred = base.equals(local) ? 0 : 1;
                 return r;
             } catch (SecurityException e) {
@@ -169,6 +186,10 @@ class HaPanel {
     }
 
     private String http(String method, String url, String body, int timeout, boolean auth) throws Exception {
+        return new String(httpBytes(method, url, body, timeout, auth), "UTF-8");
+    }
+
+    private byte[] httpBytes(String method, String url, String body, int timeout, boolean auth) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(timeout);
@@ -188,7 +209,7 @@ class HaPanel {
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            return bo.toString("UTF-8");
+            return bo.toByteArray();
         } finally {
             c.disconnect();
         }
@@ -288,14 +309,21 @@ class HaPanel {
         if (list.isEmpty()) return;
         new Thread(() -> {
             Map<String, JSONObject> got = new HashMap<>();
+            Map<String, android.graphics.Bitmap> pics = new HashMap<>();
+            boolean camTurn = pollCount++ % 2 == 0;
             for (Tile t : list) {
                 try {
                     got.put(t.entity, new JSONObject(request("GET", "/api/states/" + t.entity, null)));
                 } catch (Exception ignored) {
                 }
+                if (isCamera(t.entity) && camTurn && refreshers.containsKey(t.entity)) {
+                    android.graphics.Bitmap b = snapshot(t.entity, 640);
+                    if (b != null) pics.put(t.entity, b);
+                }
             }
             ui.post(() -> {
                 states.putAll(got);
+                cams.putAll(pics);
                 for (Runnable r : refreshers.values()) r.run();
             });
         }).start();
@@ -321,6 +349,11 @@ class HaPanel {
         if ("garage".equals(dc) || n.contains("gara")) return R.drawable.ic_garage;
         if ("gate".equals(dc) || n.contains("bram") || n.contains("furt")) return R.drawable.ic_gate;
         if (entity.startsWith("light.")) return R.drawable.ic_bulb;
+        if (entity.startsWith("sensor.") || entity.startsWith("binary_sensor.") || entity.startsWith("weather."))
+            return R.drawable.ic_sensor;
+        if (entity.startsWith("camera.")) return R.drawable.ic_camera;
+        if (entity.startsWith("script.") || entity.startsWith("scene.") || entity.startsWith("automation.")
+                || entity.startsWith("button.") || entity.startsWith("input_button.")) return R.drawable.ic_play;
         if (entity.startsWith("cover.")) return R.drawable.ic_gate;
         return R.drawable.ic_power;
     }
@@ -328,6 +361,23 @@ class HaPanel {
     private String stateText(String entity, JSONObject st) {
         if (st == null) return "";
         String s = st.optString("state");
+        JSONObject at = st.optJSONObject("attributes");
+        if (entity.startsWith("sensor.") && !"unavailable".equals(s) && !"unknown".equals(s)) {
+            String unit = at != null ? at.optString("unit_of_measurement", "") : "";
+            try { // zaokrąglij długie ułamki
+                double d = Double.parseDouble(s);
+                if (s.contains(".") && s.length() - s.indexOf('.') > 2) s = String.format(Locale.getDefault(), "%.1f", d);
+            } catch (NumberFormatException ignored) {
+            }
+            return unit.isEmpty() ? s : s + " " + unit;
+        }
+        if (entity.startsWith("binary_sensor.")) {
+            String dc = at != null ? at.optString("device_class", "") : "";
+            boolean door = dc.equals("door") || dc.equals("window") || dc.equals("garage_door") || dc.equals("opening");
+            if (door && s.equals("on")) return act.getString(R.string.st_open);
+            if (door && s.equals("off")) return act.getString(R.string.st_closed);
+        }
+        if (entity.startsWith("camera.")) return "";
         switch (s) {
             case "open": return act.getString(R.string.st_open);
             case "closed": return act.getString(R.string.st_closed);
@@ -358,6 +408,15 @@ class HaPanel {
         lp.rightMargin = dp(12);
         frame.setLayoutParams(lp);
 
+        ImageView pic = null;
+        if (isCamera(tile.entity)) { // podgląd kamery pod napisami
+            pic = new ImageView(act);
+            pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            pic.setClipToOutline(true);
+            pic.setBackground(card(0xFF000000));
+            frame.addView(pic, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        final ImageView camView = pic;
         LinearLayout t = new LinearLayout(act);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
@@ -382,8 +441,15 @@ class HaPanel {
         state.setGravity(Gravity.CENTER);
         t.addView(state, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        boolean ro = readOnly(tile.entity);
+        boolean action = tile.entity.startsWith("script.") || tile.entity.startsWith("scene.")
+                || tile.entity.startsWith("button.") || tile.entity.startsWith("input_button.")
+                || tile.entity.startsWith("automation.");
         final String idle = editing ? act.getString(R.string.hint_edit)
-                : tile.hold > 0 ? act.getString(R.string.hint_hold, tile.hold) : act.getString(R.string.hint_tap);
+                : isCamera(tile.entity) ? act.getString(R.string.hint_camera)
+                : ro ? ""
+                : tile.hold > 0 ? act.getString(R.string.hint_hold, tile.hold)
+                : act.getString(action ? R.string.hint_run : R.string.hint_tap);
         TextView hint = new TextView(act);
         hint.setText(idle);
         hint.setTextColor(0x80FFFFFF);
@@ -392,6 +458,7 @@ class HaPanel {
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hl.topMargin = dp(compact ? 2 : 8);
         t.addView(hint, hl);
+        if (idle.isEmpty()) hint.setVisibility(View.GONE);
         if (editing) {
             // miejsce na pasek edycji (uchwyt + rozmiar) na dole, żeby nie zasłaniał nazwy i stanu;
             // podpowiedź i — w średnich kafelkach — ikona znikają, bo w niskich kafelkach się nie mieszczą
@@ -408,7 +475,15 @@ class HaPanel {
             iv.setColorFilter(on ? 0xFFFFC107 : Color.WHITE);
             state.setText(configured() ? stateText(tile.entity, st) : "");
             state.setTextColor(on ? 0xFFFFC107 : 0xCCFFFFFF);
-            if (!busy[0]) t.setBackground(card(on ? 0x33FFC107 : TILE_BG));
+            android.graphics.Bitmap b = camView != null ? cams.get(tile.entity) : null;
+            if (b != null) {
+                camView.setImageBitmap(b);
+                iv.setVisibility(View.GONE);
+            }
+            // na obrazie z kamery tylko lekkie przyciemnienie u dołu, żeby nazwa była czytelna
+            if (!busy[0]) t.setBackground(b != null ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00000000, 0x99000000}) {{ setCornerRadius(dp(22)); }}
+                    : card(on ? 0x33FFC107 : TILE_BG));
         };
         paint.run();
         refreshers.put(tile.entity, paint);
@@ -427,6 +502,14 @@ class HaPanel {
             xl.topMargin = dp(compact ? 4 : 8);
             xl.rightMargin = dp(compact ? 4 : 8);
             frame.addView(x, xl);
+            return frame;
+        }
+
+        if (ro) {
+            t.setOnClickListener(v -> {
+                if (isCamera(tile.entity)) showCamera(tile);
+                else refreshNow();
+            });
             return frame;
         }
 
@@ -708,7 +791,7 @@ class HaPanel {
         CheckBox hold = new CheckBox(act);
         hold.setText(act.getString(R.string.require_hold));
         hold.setChecked(tile.hold > 0);
-        box.addView(hold);
+        if (!readOnly(tile.entity)) box.addView(hold);
         dialog().setTitle(isNew ? act.getString(R.string.new_ha_button) : act.getString(R.string.edit_button))
                 .setView(box)
                 .setPositiveButton(R.string.save, (d, w) -> {
@@ -737,6 +820,163 @@ class HaPanel {
         save(list);
         refreshers.remove(entity);
         onChanged.run();
+    }
+
+    // ------------------------------------------------------------ dla innych części launchera
+
+    /** Klatka z kamery HA (w tle); null, gdy się nie udało. */
+    private android.graphics.Bitmap snapshot(String entity, int maxW) {
+        try {
+            byte[] b = requestBytes("GET", "/api/camera_proxy/" + entity, null);
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= maxW) sample *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Podgląd kamery na pełnym ekranie, odświeżany co sekundę, dopóki okno jest otwarte. */
+    private void showCamera(Tile tile) {
+        ImageView img = new ImageView(act);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setBackgroundColor(Color.BLACK);
+        android.graphics.Bitmap first = cams.get(tile.entity);
+        if (first != null) img.setImageBitmap(first);
+        android.app.Dialog d = new android.app.Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        d.setContentView(img);
+        img.setOnClickListener(v -> d.dismiss());
+        final boolean[] open = {true};
+        d.setOnDismissListener(x -> open[0] = false);
+        Runnable[] loop = new Runnable[1];
+        loop[0] = () -> {
+            if (!open[0]) return;
+            new Thread(() -> {
+                android.graphics.Bitmap b = snapshot(tile.entity, 1920);
+                ui.post(() -> {
+                    if (b != null && open[0]) img.setImageBitmap(b);
+                    if (open[0]) ui.postDelayed(loop[0], 1000);
+                });
+            }).start();
+        };
+        d.show();
+        loop[0].run();
+    }
+
+    /** Lista encji z podanych domen: {entity_id, friendly_name}, posortowana po nazwie (wynik w wątku UI). */
+    void fetchEntities(String[] domains, boolean quiet, java.util.function.Consumer<List<String[]>> cb) {
+        if (demo) {
+            List<String[]> l = new ArrayList<>();
+            for (String[] d : DEMO) for (String dom : domains) if (d[0].startsWith(dom + ".")) l.add(new String[]{d[0], d[0]});
+            for (String dom : domains) if (dom.equals("weather")) l.add(new String[]{"weather.home", "Home"});
+            cb.accept(l);
+            return;
+        }
+        new Thread(() -> {
+            List<String[]> items = new ArrayList<>();
+            String err = null;
+            try {
+                JSONArray all = new JSONArray(request("GET", "/api/states", null));
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject o = all.getJSONObject(i);
+                    String id = o.getString("entity_id");
+                    for (String d : domains) {
+                        if (!id.startsWith(d + ".")) continue;
+                        JSONObject at = o.optJSONObject("attributes");
+                        items.add(new String[]{id, at != null ? at.optString("friendly_name", id) : id});
+                    }
+                }
+                items.sort((a, b) -> a[1].compareToIgnoreCase(b[1]));
+            } catch (SecurityException e) {
+                err = act.getString(R.string.ha_rejected);
+            } catch (Exception e) {
+                err = act.getString(R.string.ha_unreachable);
+            }
+            String e2 = err;
+            ui.post(() -> {
+                if (e2 == null) cb.accept(items);
+                else if (!quiet) android.widget.Toast.makeText(act, e2, android.widget.Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    /** Aktualny stan encji (wynik w wątku UI; null, gdy brak połączenia). */
+    void fetchState(String entity, java.util.function.Consumer<JSONObject> cb) {
+        if (demo) {
+            try {
+                cb.accept(entity.startsWith("weather.")
+                        ? new JSONObject("{\"state\":\"partlycloudy\",\"attributes\":{\"temperature\":7,\"temperature_unit\":\"°C\"}}")
+                        : states.get(entity));
+            } catch (Exception e) {
+                cb.accept(null);
+            }
+            return;
+        }
+        if (!configured()) {
+            cb.accept(null);
+            return;
+        }
+        new Thread(() -> {
+            JSONObject r = null;
+            try {
+                r = new JSONObject(request("GET", "/api/states/" + entity, null));
+            } catch (Exception ignored) {
+            }
+            JSONObject r2 = r;
+            ui.post(() -> cb.accept(r2));
+        }).start();
+    }
+
+    /** Przełącza / uruchamia encję w tle; cb dostaje null przy sukcesie albo komunikat błędu. */
+    void run(String entity, java.util.function.Consumer<String> cb) {
+        new Thread(() -> {
+            String err = toggle(entity);
+            ui.post(() -> {
+                refreshNow();
+                cb.accept(err);
+            });
+        }).start();
+    }
+
+    /** Nazwa kafelka dla encji (albo sama encja). */
+    String labelOf(String entity) {
+        for (Tile t : tiles()) if (t.entity.equals(entity)) return t.label;
+        return entity;
+    }
+
+    /** Opis stanu pogody, np. „☁ 7°C · Pochmurno”; pusty, gdy brak danych. */
+    String weatherText(JSONObject st) {
+        if (st == null) return "";
+        JSONObject at = st.optJSONObject("attributes");
+        String c = st.optString("state");
+        String icon, name;
+        switch (c) {
+            case "sunny": icon = "☀"; name = act.getString(R.string.w_sunny); break;
+            case "clear-night": icon = "☾"; name = act.getString(R.string.w_clear_night); break;
+            case "partlycloudy": icon = "⛅"; name = act.getString(R.string.w_partlycloudy); break;
+            case "cloudy": icon = "☁"; name = act.getString(R.string.w_cloudy); break;
+            case "fog": icon = "🌫"; name = act.getString(R.string.w_fog); break;
+            case "rainy": icon = "🌧"; name = act.getString(R.string.w_rainy); break;
+            case "pouring": icon = "🌧"; name = act.getString(R.string.w_pouring); break;
+            case "snowy": icon = "❄"; name = act.getString(R.string.w_snowy); break;
+            case "snowy-rainy": icon = "🌨"; name = act.getString(R.string.w_snowy_rainy); break;
+            case "hail": icon = "🌨"; name = act.getString(R.string.w_hail); break;
+            case "lightning": case "lightning-rainy": icon = "⛈"; name = act.getString(R.string.w_lightning); break;
+            case "windy": case "windy-variant": icon = "💨"; name = act.getString(R.string.w_windy); break;
+            case "unavailable": case "unknown": return "";
+            default: icon = "•"; name = c;
+        }
+        String temp = "";
+        if (at != null && at.has("temperature")) {
+            double t = at.optDouble("temperature");
+            temp = Math.round(t) + at.optString("temperature_unit", "°") + "  ";
+        }
+        return icon + "  " + temp + name;
     }
 
     void clearViews() {
