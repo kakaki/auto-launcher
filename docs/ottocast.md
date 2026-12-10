@@ -34,7 +34,7 @@ Przełącza się to w ukrytym menu producenta:
 
 1. Ustawienia → Informacje → **5×** stuknij w wersję systemu → *Engineering Mode*.
 2. *Factory production setup* → kod **126** → *Back Entry* → **ADB USB Switch**.
-3. Podłącz boks kablem do komputera (zasilanie z USB komputera zwykle wystarcza):
+3. Podłącz boks kablem do komputera:
 
 ```bash
 adb devices                          # urządzenie „Play2VideoPro-…”
