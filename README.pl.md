@@ -69,6 +69,17 @@ bo należy do wyłączonego Launcher3. Wymaga dostępu do danych o użyciu (usta
 - **Pogoda** pod datą, z encji `weather.*` w Home Assistant.
 - **Tryb nocny** — wg godzin albo zawsze: motyw Czerń OLED i przyciemniony ekran.
 - **Kopia ustawień** — eksport / import wszystkich ustawień do pliku (albo przez adb: `tools/backup.sh`).
+- **Głos do Home Assistant** (niebieski mikrofon) — powiedz albo wpisz polecenie (*włącz światło w garażu*);
+  trafia do HA Assist, odpowiedź pojawia się jako baner i jest czytana na głos. Wymaga mikrofonu i rozpoznawania mowy.
+- **Głośność i jasność** — dotknij zegara albo kafelka ze statystykami.
+- **Prognoza pogody** — dotknij linii z pogodą: najbliższe godziny i dni.
+- **Muzyka** — pasek postępu; przytrzymaj kartę, aby wybrać źródło muzyki.
+- **Wygaszacz** — po N minutach bez dotyku: duży zegar, pogoda, bieżący utwór; nocą przyciemniony.
+- **Tryb jazdy automatycznie** — minutę po zniknięciu domowego Wi-Fi otwiera się panel jazdy, po powrocie aplikacje.
+- **Po uruchomieniu** — raz po włączeniu: wznów muzykę i/lub otwórz aplikację (np. ABRP).
+- **Ostrzeżenia** — baner, gdy CPU przekroczy 85 °C albo wolnej pamięci jest mniej niż 300 MB, ze skrótem do zamykania aplikacji.
+- **Aktualizacje** — co 12 godz. sprawdza wydania na GitHubie (można wyłączyć) i instaluje nową wersję w aplikacji;
+  Android za każdym razem prosi o potwierdzenie.
 
 **Języki** — polski, angielski, niemiecki (wg języka systemu).
 

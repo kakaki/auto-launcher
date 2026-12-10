@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="pl.kakaki.autolauncher"
-    android:versionCode="42"
-    android:versionName="4.2">
+    android:versionCode="50"
+    android:versionName="5.0">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="31" />
 
@@ -16,11 +16,27 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- nazwa sieci Wi-Fi (SSID) wymaga lokalizacji od Androida 10 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- głos do Home Assistant (Assist) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- suwak jasności systemowej (zgoda „Modyfikowanie ustawień systemu”) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- aktualizacje z GitHuba: przekazanie APK instalatorowi (Android pyta o potwierdzenie) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 11+: widoczność wszystkich aplikacji z ekranem startowym -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
+        </intent>
+        <!-- rozpoznawanie i synteza mowy, aplikacje muzyczne (wybór źródła) -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
     </queries>
 

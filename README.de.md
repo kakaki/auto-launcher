@@ -67,6 +67,17 @@ Launcher3 gehört. Erfordert Zugriff auf Nutzungsdaten (Android-Einstellung oder
 - **Wetter** unter dem Datum, aus einer Home-Assistant-Entität `weather.*`.
 - **Nachtmodus** — nach Uhrzeit oder immer: Design OLED-Schwarz und gedimmter Bildschirm.
 - **Sicherung** — Export / Import aller Einstellungen in eine Datei (oder per adb: `tools/backup.sh`).
+- **Sprache an Home Assistant** (blaues Mikrofon) — Befehl sprechen oder eingeben (*Schalte das Licht in der Garage ein*);
+  er geht an HA Assist, die Antwort erscheint als Banner und wird vorgelesen. Braucht Mikrofon und Spracherkennung.
+- **Lautstärke und Helligkeit** — auf die Uhr oder die Statuskachel tippen.
+- **Wettervorhersage** — auf die Wetterzeile tippen: nächste Stunden und Tage.
+- **Musik** — Fortschrittsbalken; Karte gedrückt halten, um die Musikquelle zu wählen.
+- **Bildschirmschoner** — nach N Minuten ohne Berührung: große Uhr, Wetter, aktueller Titel; nachts gedimmt.
+- **Fahrmodus automatisch** — eine Minute nach Verlassen des WLANs zu Hause öffnet sich das Fahr-Panel, zu Hause die Apps.
+- **Beim Start** — einmal nach dem Einschalten Musik fortsetzen und/oder eine App öffnen (z. B. ABRP).
+- **Warnungen** — Banner bei CPU über 85 °C oder weniger als 300 MB freiem Speicher, mit Abkürzung zum Schließen von Apps.
+- **Aktualisierungen** — prüft alle 12 Std. die GitHub-Releases (abschaltbar) und installiert eine neue Version in der App;
+  Android fragt jedes Mal nach Bestätigung.
 
 **Sprachen** — Deutsch, Englisch, Polnisch (nach Systemsprache).
 

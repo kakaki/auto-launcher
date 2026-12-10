@@ -167,13 +167,18 @@ class HaPanel {
     }
 
     private byte[] requestBytes(String method, String path, String body) throws Exception {
+        return requestBytes(method, path, body, 1200, 8000);
+    }
+
+    /** Jak wyżej, z własnymi limitami czasu (np. rozmowa z Assist trwa dłużej). */
+    private byte[] requestBytes(String method, String path, String body, int localTimeout, int remoteTimeout) throws Exception {
         String local = pref(KEY_LOCAL), remote = pref(KEY_REMOTE);
         String[] bases = preferred == 0 ? new String[]{local, remote} : new String[]{remote, local};
         Exception last = new Exception(act.getString(R.string.ha_no_address));
         for (String base : bases) {
             if (base.isEmpty()) continue;
             try {
-                byte[] r = httpBytes(method, base + path, body, base.equals(local) ? 1200 : 8000, true);
+                byte[] r = httpBytes(method, base + path, body, base.equals(local) ? localTimeout : remoteTimeout, true);
                 preferred = base.equals(local) ? 0 : 1;
                 return r;
             } catch (SecurityException e) {
@@ -954,6 +959,18 @@ class HaPanel {
         if (st == null) return "";
         JSONObject at = st.optJSONObject("attributes");
         String c = st.optString("state");
+        String[] in = cond(c);
+        if (in == null) return "";
+        String temp = "";
+        if (at != null && at.has("temperature")) {
+            double t = at.optDouble("temperature");
+            temp = Math.round(t) + at.optString("temperature_unit", "°") + "  ";
+        }
+        return in[0] + "  " + temp + in[1];
+    }
+
+    /** Ikona i nazwa warunków pogodowych HA; null = brak danych. */
+    String[] cond(String c) {
         String icon, name;
         switch (c) {
             case "sunny": icon = "☀"; name = act.getString(R.string.w_sunny); break;
@@ -968,15 +985,84 @@ class HaPanel {
             case "hail": icon = "🌨"; name = act.getString(R.string.w_hail); break;
             case "lightning": case "lightning-rainy": icon = "⛈"; name = act.getString(R.string.w_lightning); break;
             case "windy": case "windy-variant": icon = "💨"; name = act.getString(R.string.w_windy); break;
-            case "unavailable": case "unknown": return "";
+            case "unavailable": case "unknown": case "": return null;
             default: icon = "•"; name = c;
         }
-        String temp = "";
-        if (at != null && at.has("temperature")) {
-            double t = at.optDouble("temperature");
-            temp = Math.round(t) + at.optString("temperature_unit", "°") + "  ";
+        return new String[]{icon, name};
+    }
+
+    // ------------------------------------------------------------ Assist i prognoza
+
+    /** Komenda do Assist (POST /api/conversation/process). cb: {odpowiedź, błąd} — jedno z nich null. */
+    void converse(String text, java.util.function.Consumer<String[]> cb) {
+        if (demo) {
+            ui.postDelayed(() -> cb.accept(new String[]{act.getString(R.string.demo_assist_reply), null}), 600);
+            return;
         }
-        return icon + "  " + temp + name;
+        new Thread(() -> {
+            String reply = null, err = null;
+            try {
+                JSONObject body = new JSONObject().put("text", text)
+                        .put("language", java.util.Locale.getDefault().getLanguage());
+                JSONObject r = new JSONObject(new String(
+                        requestBytes("POST", "/api/conversation/process", body.toString(), 15000, 20000), "UTF-8"));
+                JSONObject sp = r.optJSONObject("response");
+                sp = sp == null ? null : sp.optJSONObject("speech");
+                sp = sp == null ? null : sp.optJSONObject("plain");
+                reply = sp == null ? "" : sp.optString("speech", "");
+            } catch (Exception e) {
+                err = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            String a = reply, b = err;
+            ui.post(() -> cb.accept(new String[]{a, b}));
+        }).start();
+    }
+
+    /**
+     * Prognoza: weather.get_forecasts (HA 2023.9+), a dla starszych atrybut „forecast”.
+     * type: "hourly" albo "daily". cb dostaje listę (może być pusta) albo null przy błędzie.
+     */
+    void forecast(String entity, String type, java.util.function.Consumer<org.json.JSONArray> cb) {
+        if (demo) {
+            try {
+                org.json.JSONArray a = new org.json.JSONArray();
+                String[] cs = {"partlycloudy", "cloudy", "rainy", "rainy", "cloudy", "sunny", "sunny", "partlycloudy"};
+                long t = System.currentTimeMillis();
+                for (int i = 0; i < 8; i++) {
+                    long when = type.equals("daily") ? t + i * 86_400_000L : t + (i + 1) * 3_600_000L;
+                    a.put(new JSONObject().put("datetime", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:00:00Z",
+                                    java.util.Locale.ROOT).format(new java.util.Date(when)))
+                            .put("condition", cs[i]).put("temperature", 7 - i % 3 + (type.equals("daily") ? 3 : 0))
+                            .put("templow", 1 + i % 2).put("precipitation_probability", i * 10 % 70));
+                }
+                cb.accept(a);
+            } catch (Exception e) {
+                cb.accept(null);
+            }
+            return;
+        }
+        new Thread(() -> {
+            org.json.JSONArray out = null;
+            try {
+                JSONObject body = new JSONObject().put("entity_id", entity).put("type", type);
+                JSONObject r = new JSONObject(new String(requestBytes("POST",
+                        "/api/services/weather/get_forecasts?return_response", body.toString(), 4000, 10000), "UTF-8"));
+                JSONObject sr = r.optJSONObject("service_response");
+                JSONObject e = sr == null ? null : sr.optJSONObject(entity);
+                out = e == null ? null : e.optJSONArray("forecast");
+            } catch (Exception ignored) {
+            }
+            if (out == null) { // starsze HA: prognoza w atrybutach encji
+                try {
+                    JSONObject st = new JSONObject(request("GET", "/api/states/" + entity, null));
+                    JSONObject at = st.optJSONObject("attributes");
+                    out = at == null ? null : at.optJSONArray("forecast");
+                } catch (Exception ignored) {
+                }
+            }
+            org.json.JSONArray o = out;
+            ui.post(() -> cb.accept(o));
+        }).start();
     }
 
     void clearViews() {

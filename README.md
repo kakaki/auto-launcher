@@ -70,6 +70,17 @@ Launcher3. Needs usage access (Android setting, or
 - **Weather** under the date, from a Home Assistant `weather.*` entity.
 - **Night mode** — by the hour or always: OLED black theme and a dimmed screen.
 - **Backup** — export / import of all settings to a file (or over adb: `tools/backup.sh`).
+- **Voice to Home Assistant** (blue microphone) — say or type a command (*turn on the garage light*);
+  it goes to HA Assist, the answer appears as a banner and is read aloud. Needs a microphone and speech recognition.
+- **Volume and brightness** — tap the clock or the stats tile.
+- **Weather forecast** — tap the weather line: next hours and days.
+- **Music** — progress bar; long-press the card to choose the music source.
+- **Screen saver** — after N minutes without touch: big clock, weather, current song; dimmed at night.
+- **Driving mode automatically** — a minute after leaving home Wi-Fi the driving panel opens; back home, the apps.
+- **When the device starts** — resume music and/or open an app (e.g. ABRP) once after power-on.
+- **Warnings** — banner when the CPU is above 85 °C or free memory drops below 300 MB, with a shortcut to close apps.
+- **Updates** — checks GitHub releases every 12 h (can be turned off) and installs a new version in the app;
+  Android asks for confirmation every time.
 
 **Languages** — English, Polish, German (follows the system language).
 

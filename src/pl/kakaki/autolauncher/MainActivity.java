@@ -64,7 +64,7 @@ import java.util.Set;
  * Prosty launcher pod ekran auta (1920x720): zegar + skróty po lewej,
  * siatka wszystkich aplikacji po prawej. Bez zewnętrznych bibliotek.
  */
-public class MainActivity extends Activity implements DrivePanel.Host, NotifService.Listener {
+public class MainActivity extends Activity implements DrivePanel.Host, NotifService.Listener, Assist.Host {
 
     private static final String PREFS = "launcher";
     private static final String KEY_FAVS = "favs";
@@ -84,6 +84,13 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private ImageView paletteBtn; // ustawienia (w trybie edycji)
     private ImageView driveBtn;
     private ImageView recentsBtn;
+    private ImageView micBtn;
+    private Assist assist;
+    private View saver;
+    private long lastTouch = System.currentTimeMillis();
+    private long lastHealthWarn;
+    /** panel jazdy otwarty automatycznie po wyjeździe z domu */
+    private boolean autoDriveOn;
     private RecentsPanel recents;
     /** widoczny panel: 0 = aplikacje, 1 = widżety, 2 = jazda, 3 = ostatnie aplikacje */
     private int panel;
@@ -140,6 +147,8 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 return;
             }
             if (ticks++ % 120 == 0) updateWeather(); // co 10 minut
+            checkSaver();
+            if (ticks % 60 == 3) autoUpdateCheck(); // co 5 minut sprawdza, czy minęło 12 h
             ui.postDelayed(this, 5000);
         }
     };
@@ -177,6 +186,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         frame.addView(banners, bl);
         setContentView(frame);
         NotifService.listener = this;
+        ui.postDelayed(this::startupActions, 3000);
         if (HaPanel.demo && getIntent().getBooleanExtra("arrive", false)) ui.postDelayed(() -> showArrival("cover.brama"), 800);
         if (HaPanel.demo && getIntent().getBooleanExtra("notify", false))
             ui.postDelayed(() -> showBanner(R.drawable.ic_bell, getString(R.string.demo_notif_title), "Home Assistant", 0), 800);
@@ -208,6 +218,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         // Bez pełnego przeładowania — zmiany pakietów łapie pkgReceiver.
         // Tylko ulubione/ukryte mogły się zmienić w międzyczasie.
         if (!all.isEmpty()) refresh();
+        lastTouch = System.currentTimeMillis();
         ui.removeCallbacks(statsTick);
         ui.post(statsTick);
         applyBrightness();
@@ -251,6 +262,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     @Override
     protected void onDestroy() {
         if (NotifService.listener == this) NotifService.listener = null;
+        if (assist != null) assist.destroy();
         unregisterReceiver(pkgReceiver);
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         super.onDestroy();
@@ -316,6 +328,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 60);
         time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         time.setIncludeFontPadding(false);
+        time.setOnClickListener(v -> new QuickControls(this).show()); // głośność i jasność
         left.addView(time);
 
         TextClock date = new TextClock(this);
@@ -333,6 +346,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         weatherText.setSingleLine(true);
         weatherText.setEllipsize(TextUtils.TruncateAt.END);
         weatherText.setVisibility(View.GONE);
+        weatherText.setOnClickListener(v -> forecastDialog());
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wl.topMargin = dp(4);
         left.addView(weatherText, wl);
@@ -384,6 +398,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = dp(10);
         statsView = statsTile();
+        statsView.setOnClickListener(v -> new QuickControls(this).show());
         left.addView(statsView, slp);
 
         // --- prawy panel: nagłówek + siatka aplikacji
@@ -410,6 +425,10 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             refresh();
         });
         bar.addView(hiddenToggle, iconLp());
+        // głos do Home Assistant (Assist)
+        micBtn = iconBtn(R.drawable.ic_mic, getString(R.string.assist), v -> assist.start());
+        micBtn.setBackground(roundBg(0xFF18BCF2, 18));
+        bar.addView(micBtn, iconLp());
 
         // ustawienia połączenia z Home Assistant (tylko w panelu widżetów)
         haBtn = iconBtn(R.drawable.ic_home_auto, getString(R.string.ha_connection), v -> widgets.ha.openSettings());
@@ -508,6 +527,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         widgets.view.setVisibility(View.GONE);
         right.addView(widgets.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         drive = new DrivePanel(this, prefs, widgets.ha, this);
+        assist = new Assist(this, widgets.ha, this);
         drive.view.setVisibility(View.GONE);
         right.addView(drive.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         recents = new RecentsPanel(this, this, theme.accent);
@@ -623,6 +643,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             am.getMemoryInfo(mi);
             long used = mi.totalMem - mi.availMem;
             ramText.setText(getString(R.string.ram_free, gb(mi.availMem), gb(mi.totalMem)));
+            healthCheck(t, mi.availMem);
             ramBar.setProgress((int) (used * 1000 / Math.max(1, mi.totalMem)));
         } catch (Exception ignored) {
         }
@@ -1039,6 +1060,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         fitTiles();
 
         haBtn.setVisibility(showWidgets && editMode ? View.VISIBLE : View.GONE);
+        micBtn.setVisibility(widgets.ha.configured() && !editMode ? View.VISIBLE : View.GONE);
         if (panel == 3) {
             recents.rebuild(); // ustawia nagłówek z liczbą
             return;
@@ -1506,16 +1528,21 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         box.setPadding(dp(8), dp(4), dp(8), dp(4));
         android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
         Runnable[] actions = {
-                this::showThemes, this::nightDialog, this::weatherDialog, this::arrivalDialog,
-                this::notifDialog, () -> widgets.ha.openSettings(), this::backupDialog};
+                this::showThemes, this::nightDialog, this::saverDialog, this::weatherDialog, this::arrivalDialog,
+                this::autoDriveDialog, this::startupDialog, this::notifDialog, () -> widgets.ha.openSettings(),
+                this::backupDialog, this::updateDialog};
         String[][] rows = {
                 {getString(R.string.appearance), getString(Themes.get(prefs.getInt("theme", 0)).name)},
                 {getString(R.string.night_mode), nightSummary()},
+                {getString(R.string.saver), saverSummary()},
                 {getString(R.string.weather), weatherSummary()},
                 {getString(R.string.arrival), arrivalSummary()},
+                {getString(R.string.auto_drive), getString(prefs.getBoolean("auto_drive", false) ? R.string.access_on : R.string.disabled)},
+                {getString(R.string.startup), startupSummary()},
                 {getString(R.string.media_notif), getString(NotifService.enabled(this) ? R.string.access_on : R.string.access_off)},
                 {getString(R.string.ha_connection), getString(widgets.ha.configured() ? R.string.access_on : R.string.ha_connection_set)},
                 {getString(R.string.backup), getString(R.string.export) + " / " + getString(R.string.import_)},
+                {getString(R.string.updates), getString(R.string.version_fmt, Updater.currentVersion(this))},
         };
         for (int i = 0; i < rows.length; i++) {
             LinearLayout r = new LinearLayout(this);
@@ -1772,7 +1799,10 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     /** Wywoływane co 5 s z nazwą sieci (null = brak Wi-Fi): po wejściu do domowej sieci pokaż przycisk bramy. */
     private void checkArrival(String ssid) {
         String home = prefs.getString("arrive_ssid", ""), ent = prefs.getString("arrive_entity", "");
-        if (home.isEmpty() || ent.isEmpty() || !widgets.ha.configured()) return;
+        if (home.isEmpty()) return;
+        boolean gate = !ent.isEmpty() && widgets.ha.configured();
+        boolean autoDrive = prefs.getBoolean("auto_drive", false);
+        if (!gate && !autoDrive) return;
         // Stan zapisany w ustawieniach, więc restart launchera (instalacja, brak pamięci) go nie gubi.
         // arrive_away = od kiedy jesteśmy poza domową siecią (0 = w domu).
         long now = System.currentTimeMillis();
@@ -1781,11 +1811,20 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             if (away > 0) {
                 prefs.edit().putLong("arrive_away", 0).apply();
                 // krótkie zaniki Wi-Fi to nie powrót do domu
-                if (now - away >= ARRIVE_AWAY_MIN) showArrival(ent);
+                if (gate && now - away >= ARRIVE_AWAY_MIN) showArrival(ent);
+            }
+            if (autoDriveOn) { // w domu: z powrotem lista aplikacji
+                autoDriveOn = false;
+                if (panel == 2) setPanel(0);
             }
         } else {
             if (away == 0) prefs.edit().putLong("arrive_away", now).apply();
             if (arrivalBanner != null) hideBanner(arrivalBanner);
+            // poza domem przez minutę: panel jazdy (raz — potem użytkownik może go zamknąć)
+            if (autoDrive && !autoDriveOn && away > 0 && now - away >= 60_000 && panel == 0 && !editMode) {
+                autoDriveOn = true;
+                setPanel(2);
+            }
         }
     }
 
@@ -1932,6 +1971,11 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     }
 
     private void showBanner(int icon, String title, String text, long hideAfter) {
+        showBanner(icon, title, text, hideAfter, null, null);
+    }
+
+    /** Baner z opcjonalnym przyciskiem akcji (np. „Zainstaluj”). */
+    private LinearLayout showBanner(int icon, String title, String text, long hideAfter, String actionLabel, Runnable action) {
         LinearLayout b = bannerBox();
         ImageView ic = new ImageView(this);
         ic.setImageResource(icon);
@@ -1955,10 +1999,25 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             txt.addView(sub);
         }
         b.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (action != null) {
+            TextView go = new TextView(this);
+            go.setText(actionLabel);
+            go.setTextColor(Color.WHITE);
+            go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            go.setGravity(Gravity.CENTER);
+            go.setPadding(dp(18), 0, dp(18), 0);
+            go.setBackground(roundBg(theme.accent, 18));
+            go.setOnClickListener(v -> {
+                hideBanner(b);
+                action.run();
+            });
+            b.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
+        }
         addClose(b);
         while (banners.getChildCount() >= 3) banners.removeViewAt(banners.getChildCount() - 1);
         banners.addView(b, bannerLp());
         if (hideAfter > 0) ui.postDelayed(() -> hideBanner(b), hideAfter);
+        return b;
     }
 
     private void hideBanner(View b) {
@@ -2017,6 +2076,372 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         } catch (Exception e) {
             Toast.makeText(this, R.string.backup_error, Toast.LENGTH_LONG).show();
         }
+    }
+
+    // ---------------------------------------------------------------- aktualizacje z GitHuba
+
+    private String updateVersion, updateUrl;
+
+    /** Raz na 12 godzin (jeśli włączone) sprawdza najnowsze wydanie na GitHubie. */
+    private void autoUpdateCheck() {
+        if (HaPanel.demo || !prefs.getBoolean("update_check", true)) return;
+        long now = System.currentTimeMillis();
+        if (now - prefs.getLong("update_last", 0) < 12 * 3_600_000L) return;
+        prefs.edit().putLong("update_last", now).apply();
+        Updater.check(this, r -> {
+            if (r != null && r[0] != null && !r[0].equals(prefs.getString("update_skip", ""))) offerUpdate(r[0], r[1]);
+        });
+    }
+
+    private void offerUpdate(String version, String url) {
+        updateVersion = version;
+        updateUrl = url;
+        showBanner(R.drawable.ic_download, getString(R.string.update_available, version),
+                getString(R.string.update_current, Updater.currentVersion(this)), 0,
+                getString(R.string.update_install), this::installUpdate);
+    }
+
+    private void installUpdate() {
+        if (updateUrl == null) return;
+        if (!Updater.ensureInstallAccess(this)) {
+            Toast.makeText(this, R.string.update_need_access, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, getString(R.string.update_downloading, updateVersion), Toast.LENGTH_LONG).show();
+        Updater.install(this, updateUrl, err ->
+                showBanner(R.drawable.ic_download, getString(R.string.update_failed), err, 20_000));
+    }
+
+    private void updateDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView info = new TextView(this);
+        info.setText(getString(R.string.update_info, Updater.currentVersion(this), Updater.REPO));
+        info.setTextColor(0xCCFFFFFF);
+        box.addView(info);
+        android.widget.CheckBox auto = new android.widget.CheckBox(this);
+        auto.setText(R.string.update_auto);
+        auto.setChecked(prefs.getBoolean("update_check", true));
+        box.addView(auto);
+        dialog().setTitle(R.string.updates).setView(box)
+                .setPositiveButton(R.string.update_check_now, (d, w) -> {
+                    prefs.edit().putBoolean("update_check", auto.isChecked()).apply();
+                    Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
+                    Updater.check(this, r -> {
+                        if (r == null) Toast.makeText(this, R.string.update_no_net, Toast.LENGTH_LONG).show();
+                        else if (r[0] == null) Toast.makeText(this, getString(R.string.update_none, Updater.currentVersion(this)), Toast.LENGTH_LONG).show();
+                        else offerUpdate(r[0], r[1]);
+                    });
+                })
+                .setNegativeButton(R.string.close, (d, w) -> prefs.edit().putBoolean("update_check", auto.isChecked()).apply())
+                .show();
+    }
+
+    // ---------------------------------------------------------------- głos (Assist)
+
+    @Override
+    public void assistReply(String command, String reply, boolean error) {
+        showBanner(R.drawable.ic_mic, "„" + command + "”", error ? getString(R.string.assist_error, reply) : reply, 15_000);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == Assist.REQ_MIC && assist != null)
+            assist.onPermission(res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED);
+    }
+
+    // ---------------------------------------------------------------- tryb jazdy automatycznie
+
+    private void autoDriveDialog() {
+        TextView info = new TextView(this);
+        info.setText(prefs.getString("arrive_ssid", "").isEmpty() ? R.string.auto_drive_need_ssid : R.string.auto_drive_info);
+        info.setTextColor(0xCCFFFFFF);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(info);
+        android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText(R.string.auto_drive);
+        cb.setChecked(prefs.getBoolean("auto_drive", false));
+        box.addView(cb);
+        dialog().setTitle(R.string.auto_drive).setView(box)
+                .setPositiveButton(R.string.save, (d, w) -> prefs.edit().putBoolean("auto_drive", cb.isChecked()).apply())
+                .setNeutralButton(R.string.arrival_ssid, (d, w) -> {
+                    prefs.edit().putBoolean("auto_drive", cb.isChecked()).apply();
+                    arrivalDialog();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- po uruchomieniu boksu
+
+    private String startupSummary() {
+        boolean music = prefs.getBoolean("start_music", false);
+        String app = prefs.getString("start_app", "");
+        AppItem a = app.isEmpty() ? null : app(app);
+        if (!music && a == null) return getString(R.string.disabled);
+        String s = music ? getString(R.string.start_music) : "";
+        if (a != null) s += (s.isEmpty() ? "" : " + ") + a.label;
+        return s;
+    }
+
+    /** Raz po starcie urządzenia (launcher uruchomiony w ciągu 5 minut od włączenia): aplikacja i muzyka. */
+    private void startupActions() {
+        long up = android.os.SystemClock.elapsedRealtime();
+        long boot = (System.currentTimeMillis() - up) / 60_000; // minuta włączenia — identyfikator startu
+        boolean force = HaPanel.demo && getIntent().getBooleanExtra("boot", false);
+        if (!force && (up > 5 * 60_000 || prefs.getLong("start_boot", 0) == boot)) return;
+        prefs.edit().putLong("start_boot", boot).apply();
+        AppItem a = prefs.getString("start_app", "").isEmpty() ? null : app(prefs.getString("start_app", ""));
+        if (a != null) launch(a);
+        if (prefs.getBoolean("start_music", false)) {
+            // przycisk „odtwórz” trafia do ostatnio używanej aplikacji muzycznej
+            ui.postDelayed(() -> {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY));
+                am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY));
+            }, a != null ? 6000 : 2000);
+        }
+    }
+
+    private void startupDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView info = new TextView(this);
+        info.setText(R.string.startup_info);
+        info.setTextColor(0xCCFFFFFF);
+        box.addView(info);
+        android.widget.CheckBox music = new android.widget.CheckBox(this);
+        music.setText(R.string.start_music);
+        music.setChecked(prefs.getBoolean("start_music", false));
+        box.addView(music);
+        box.addView(caption(R.string.start_app));
+        List<AppItem> apps = new ArrayList<>(all);
+        List<String> labels = new ArrayList<>();
+        labels.add(getString(R.string.disabled));
+        int sel = 0;
+        for (int i = 0; i < apps.size(); i++) {
+            labels.add(apps.get(i).label);
+            if (apps.get(i).key().equals(prefs.getString("start_app", ""))) sel = i + 1;
+        }
+        android.widget.Spinner sp = new android.widget.Spinner(this, android.widget.Spinner.MODE_DIALOG);
+        sp.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        sp.setSelection(sel);
+        box.addView(sp);
+        dialog().setTitle(R.string.startup).setView(box)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    int p = sp.getSelectedItemPosition();
+                    prefs.edit().putBoolean("start_music", music.isChecked())
+                            .putString("start_app", p == 0 ? "" : apps.get(p - 1).key()).apply();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- wygaszacz
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        lastTouch = System.currentTimeMillis();
+        if (saver != null) {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) hideSaver();
+            return true; // dotknięcie tylko budzi, nie klika w to, co pod spodem
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private String saverSummary() {
+        int m = prefs.getInt("saver_min", 0);
+        return m == 0 ? getString(R.string.disabled) : getString(R.string.saver_after, m);
+    }
+
+    private void checkSaver() {
+        int m = prefs.getInt("saver_min", 0);
+        if (m <= 0 || saver != null || !hasWindowFocus()) return; // okno dialogowe na wierzchu — nie przeszkadzaj
+        if (System.currentTimeMillis() - lastTouch >= m * 60_000L) showSaver();
+    }
+
+    private void showSaver() {
+        android.widget.FrameLayout root = (android.widget.FrameLayout) banners.getParent();
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setBackgroundColor(0xFF000000);
+        TextClock clock = new TextClock(this);
+        clock.setFormat24Hour("HH:mm");
+        clock.setFormat12Hour("HH:mm");
+        clock.setTextColor(Color.WHITE);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 150);
+        clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        clock.setIncludeFontPadding(false);
+        v.addView(clock);
+        TextClock date = new TextClock(this);
+        String p = android.text.format.DateFormat.getBestDateTimePattern(
+                getResources().getConfiguration().getLocales().get(0), "EEEEdMMMM");
+        date.setFormat24Hour(p);
+        date.setFormat12Hour(p);
+        date.setTextColor(0xB3FFFFFF);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        v.addView(date);
+        if (weatherText.getVisibility() == View.VISIBLE) {
+            TextView w = new TextView(this);
+            w.setText(weatherText.getText());
+            w.setTextColor(0xB3FFFFFF);
+            w.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            w.setPadding(0, dp(10), 0, 0);
+            v.addView(w);
+        }
+        String song = media != null ? media.nowPlaying() : null;
+        if (song != null) {
+            TextView t = new TextView(this);
+            t.setText("♪  " + song);
+            t.setTextColor(0x99FFFFFF);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            t.setPadding(0, dp(18), 0, 0);
+            v.addView(t);
+        }
+        v.setAlpha(nightApplied ? 0.45f : 0.9f); // nocą przyciemniony
+        saver = v;
+        root.addView(v, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void hideSaver() {
+        if (saver != null && saver.getParent() != null) ((ViewGroup) saver.getParent()).removeView(saver);
+        saver = null;
+    }
+
+    private void saverDialog() {
+        int[] mins = {0, 2, 5, 10, 20};
+        String[] labels = new String[mins.length];
+        int cur = prefs.getInt("saver_min", 0), sel = 0;
+        for (int i = 0; i < mins.length; i++) {
+            labels[i] = mins[i] == 0 ? getString(R.string.disabled) : getString(R.string.saver_after, mins[i]);
+            if (mins[i] == cur) sel = i;
+        }
+        dialog().setTitle(R.string.saver)
+                .setSingleChoiceItems(labels, sel, (d, w) -> {
+                    prefs.edit().putInt("saver_min", mins[w]).apply();
+                    d.dismiss();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- ostrzeżenia: temperatura i pamięć
+
+    private void healthCheck(int temp, long availMem) {
+        long now = System.currentTimeMillis();
+        if (now - lastHealthWarn < 15 * 60_000L) return;
+        boolean hot = temp >= 85, low = availMem < 300L * 1024 * 1024;
+        if (!hot && !low) return;
+        lastHealthWarn = now;
+        String title = getString(hot ? R.string.warn_hot : R.string.warn_memory);
+        String text = hot ? getString(R.string.warn_hot_text, temp) : getString(R.string.warn_memory_text, gb(availMem));
+        showBanner(R.drawable.ic_warning, title, text, 30_000, getString(R.string.recents), () -> setPanel(3));
+    }
+
+    // ---------------------------------------------------------------- prognoza pogody
+
+    private void forecastDialog() {
+        String w = prefs.getString("weather", "");
+        if (w.isEmpty()) w = weatherAuto;
+        if (w == null || w.isEmpty() || w.equals("off")) return;
+        final String entity = w;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(4), dp(16), 0);
+        LinearLayout tabs = new LinearLayout(this);
+        TextView hourly = tab(R.string.forecast_hourly), daily = tab(R.string.forecast_daily);
+        tabs.addView(hourly);
+        tabs.addView(daily);
+        box.addView(tabs);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.addView(list);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(dp(900), ViewGroup.LayoutParams.WRAP_CONTENT);
+        hl.topMargin = dp(10);
+        box.addView(hs, hl);
+        java.util.function.Consumer<String> load = type -> {
+            hourly.setBackground(roundBg(type.equals("hourly") ? theme.accent : 0x26FFFFFF, 16));
+            daily.setBackground(roundBg(type.equals("daily") ? theme.accent : 0x26FFFFFF, 16));
+            list.removeAllViews();
+            list.addView(caption(R.string.update_checking_short));
+            widgets.ha.forecast(entity, type, arr -> {
+                list.removeAllViews();
+                if (arr == null || arr.length() == 0) {
+                    list.addView(caption(R.string.forecast_none));
+                    return;
+                }
+                for (int i = 0; i < Math.min(arr.length(), type.equals("hourly") ? 12 : 7); i++)
+                    list.addView(forecastCell(arr.optJSONObject(i), type.equals("hourly")));
+            });
+        };
+        hourly.setOnClickListener(v -> load.accept("hourly"));
+        daily.setOnClickListener(v -> load.accept("daily"));
+        load.accept("hourly");
+        dialog().setTitle(weatherText.getText()).setView(box).setNegativeButton(R.string.close, null).show();
+    }
+
+    private TextView tab(int text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setPadding(dp(18), dp(8), dp(18), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private View forecastCell(org.json.JSONObject f, boolean hourly) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(dp(10), dp(10), dp(10), dp(10));
+        c.setBackground(roundBg(0x1FFFFFFF, 16));
+        String when = "";
+        try {
+            java.time.ZonedDateTime t = java.time.OffsetDateTime.parse(f.optString("datetime"))
+                    .atZoneSameInstant(java.time.ZoneId.systemDefault());
+            when = hourly ? String.format(java.util.Locale.ROOT, "%02d:00", t.getHour())
+                    : t.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault());
+        } catch (Exception ignored) {
+        }
+        String[] in = widgets.ha.cond(f.optString("condition"));
+        TextView a = new TextView(this);
+        a.setText(when);
+        a.setTextColor(0xB3FFFFFF);
+        a.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        c.addView(a);
+        TextView ic = new TextView(this);
+        ic.setText(in != null ? in[0] : "•");
+        ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        ic.setPadding(0, dp(4), 0, dp(4));
+        c.addView(ic);
+        TextView t = new TextView(this);
+        String temp = f.has("temperature") ? Math.round(f.optDouble("temperature")) + "°" : "";
+        if (!hourly && f.has("templow")) temp += " / " + Math.round(f.optDouble("templow")) + "°";
+        t.setText(temp);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        c.addView(t);
+        if (f.has("precipitation_probability") && f.optInt("precipitation_probability") > 0) {
+            TextView p = new TextView(this);
+            p.setText("💧 " + f.optInt("precipitation_probability") + "%");
+            p.setTextColor(0xFF81D4FA);
+            p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            c.addView(p);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(8);
+        c.setLayoutParams(lp);
+        return c;
     }
 
     // ---------------------------------------------------------------- adapter
