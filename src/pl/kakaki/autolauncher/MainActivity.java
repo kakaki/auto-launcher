@@ -1568,7 +1568,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
-        dlg[0] = dialog().setTitle(R.string.settings).setView(sv).setNegativeButton(R.string.close, null).show();
+        dlg[0] = dialog().setTitle(getString(R.string.settings) + " · " + Updater.currentVersion(this)).setView(sv).setNegativeButton(R.string.close, null).show();
     }
 
     // --- tryb nocny
