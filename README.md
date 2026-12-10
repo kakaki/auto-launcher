@@ -30,11 +30,15 @@ Lekki, szybki launcher na Androida do samochodowych boksów multimedialnych
 |---|---|
 | ![Edycja](docs/screenshots/04-aplikacje-edycja.png) | ![Menu](docs/screenshots/07-menu.png) |
 
-**Kafelki Home Assistant**
+**Widżety Androida** — panel widżetów przyjmuje zwykłe widżety z dowolnych aplikacji
+(zegar, pogoda, muzyka, Home Assistant…), z rozmiarem dużym albo średnim i własną kolejnością.
+Na tabletach i większości urządzeń działają normalnie.
+
+**Kafelki Home Assistant (REST API / webhook)**
 - stan na żywo (odświeżanie co 5 s): otwarta / zamknięta / w ruchu, włączone / wyłączone
 - przełączanie dotknięciem, a dla bram i zamków **przytrzymanie 3 s** (żeby nic nie otworzyć przypadkiem)
 - najpierw sieć domowa, a gdy jej nie ma — adres zdalny (np. Nabu Casa), więc działa z hotspotu w telefonie
-- kafelki duże albo średnie (dwa jeden pod drugim), do tego zwykłe widżety Androida
+- kafelki duże albo średnie (dwa jeden pod drugim), w jednym panelu z widżetami Androida
 - wszystko ustawiane na ekranie: lista encji z wyszukiwarką, nazwa, rozmiar, kolejność
 
 | Widżety | Edycja widżetów |
@@ -74,10 +78,12 @@ tools/ha-config.sh ha.env
 Dane zostają tylko na urządzeniu (w kodzie nie ma żadnych adresów ani kluczy).
 Odbiornik konfiguracji przyjmuje dane wyłącznie z adb — inne aplikacje nie mogą podmienić adresu HA.
 
-> **Dlaczego nie zwykłe widżety aplikacji Home Assistant?** Na boksach z Allwinner (AWBMS,
-> `blockBroadcast: true`) system nie doręcza broadcastów aplikacjom spoza białej listy,
-> więc oficjalne widżety HA się nie odświeżają i nie reagują. Kafelki w launcherze rozmawiają
-> z HA bezpośrednio przez REST API.
+> **Skąd własne kafelki, skoro launcher obsługuje widżety?** Na tablecie można po prostu dodać
+> oficjalny widżet aplikacji Home Assistant. Na Ottocast (i innych boksach z Allwinner) menedżer
+> tła AWBMS (`blockBroadcast: true`) nie doręcza broadcastów aplikacjom spoza białej listy
+> producenta — widżety takich aplikacji dostają pusty widok, nie odświeżają się i nie reagują
+> na dotyk, a zmiana listy wymaga roota. Dlatego powstały kafelki wbudowane w launcher, które
+> łączą się z HA bezpośrednio: przez REST API z tokenem (stan na żywo), a bez tokenu przez webhooki.
 
 ## Budowanie
 
