@@ -814,7 +814,7 @@ public class MainActivity extends Activity {
         haBtn.setVisibility(showWidgets && editMode ? View.VISIBLE : View.GONE);
         if (showWidgets) {
             boolean ok = widgets.ha.configured();
-            haBtn.setBackground(roundBg(ok ? 0x26FFFFFF : 0xFFB26A00, 18));
+            haBtn.setBackground(roundBg(ok ? 0xFF18BCF2 : 0xFFB26A00, 18)); // niebieski jak HA; pomarańczowy = brak ustawień
             haBtn.setContentDescription(ok ? "Połączenie z Home Assistant" : "Ustaw połączenie z Home Assistant");
             widgets.setEditing(editMode);
             editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
