@@ -50,12 +50,17 @@ Geräten funktionieren sie ganz normal.
 |---|---|
 | ![Widgets](docs/screenshots/de/02-widgets.png) | ![Widgets bearbeiten](docs/screenshots/de/03-widgets-edit.png) |
 
+**Letzte Apps** (Taste mit zwei Rechtecken) — zwischen zuletzt genutzten Apps wechseln und sie schließen
+(✕ oder *Alle schließen*). Auf Ottocast tut die System-Taste „Letzte“ nichts, weil sie zum deaktivierten
+Launcher3 gehört. Erfordert Zugriff auf Nutzungsdaten (Android-Einstellung oder
+`adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`).
+
 **Fahrmodus** (Auto-Taste) — bis zu 4 große Tasten (HA-Kacheln oder Apps) über das ganze Panel.
 
 **Auf dem Bildschirm** (Einstellungen: Stift → Zahnrad)
 - **Tor bei Ankunft** — sobald sich das Gerät mit dem WLAN zu Hause verbindet, erscheint ein großes
-  Banner *Tor öffnen?*. Nichts öffnet sich von selbst: die Taste muss 2 Sekunden gehalten werden.
-- **Läuft gerade** — Titel, Cover und ⏮ ⏯ ⏭ jeder Musik-App, im linken Panel.
+  Banner *Tor öffnen?* (erst nach mindestens 3 Minuten außer Haus, WLAN-Aussetzer lösen es nicht aus). Nichts öffnet sich von selbst: die Taste muss 2 Sekunden gehalten werden.
+- **Läuft gerade** — Titel, Cover und ⏮ ⏯ ⏭ jeder Musik-App, im linken Panel (verschwindet eine Minute nach der Pause).
 - **Home-Assistant-Benachrichtigungen** — Nachrichten der HA-App als Banner
   (z. B. *Tor seit 10 Minuten offen*). Musik und Benachrichtigungen benötigen Benachrichtigungszugriff
   (Android-Einstellung; es wird nichts gesendet).

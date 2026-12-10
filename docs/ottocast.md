@@ -109,6 +109,8 @@ Packages disabled by `debloat`: `com.cartizan.appstore` (vendor app store),
 - **Music bar and HA notifications** need notification access:
   `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
   (undo: `disallow_listener`).
+- **The system recents button does nothing** (it belongs to the disabled Launcher3) — use the launcher's
+  recent-apps button; it needs `adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`.
 - **Before a factory reset or a new box** save your settings: `tools/backup.sh export` (then `import`).
 - **If something goes wrong** and the box has no home screen: `tools/ottocast.sh <IP> undo`
   or manually `adb shell pm enable com.android.launcher3`.

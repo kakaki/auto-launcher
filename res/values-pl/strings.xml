@@ -152,4 +152,16 @@
     <string name="folder_removed">Wyjęto z folderu</string>
     <string name="folder_hint">Przytrzymaj aplikację, aby wyjąć ją z folderu</string>
     <string name="demo_notif_title">Brama otwarta od 10 minut</string>
+    <string name="recents">Ostatnie aplikacje</string>
+    <string name="recents_count">Ostatnie aplikacje · %d</string>
+    <string name="recents_empty">Brak aplikacji używanych w ostatnich 24 godzinach.</string>
+    <string name="recents_need_access">Do listy ostatnich aplikacji Auto Launcher potrzebuje dostępu do danych o użytkowaniu (ustawienie Androida). Android nie pokazuje innym aplikacjom systemowej listy otwartych aplikacji.</string>
+    <string name="recents_grant">Udziel dostępu</string>
+    <string name="recents_note">Dotknij, aby przełączyć · ✕ zamyka aplikację w tle (grającej na pierwszym planie nie da się zamknąć)</string>
+    <string name="close_all">Zamknij wszystkie</string>
+    <string name="app_closed">Zamknięto: %s</string>
+    <string name="closed_all">Zamknięto aplikacje: %1$d, zwolniono %2$s</string>
+    <string name="ago_now">przed chwilą</string>
+    <string name="ago_min">%d min temu</string>
+    <string name="ago_h">%d godz. temu</string>
 </resources>

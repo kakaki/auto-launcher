@@ -52,12 +52,18 @@ devices they work as usual.
 |---|---|
 | ![Widgets](docs/screenshots/en/02-widgets.png) | ![Editing widgets](docs/screenshots/en/03-widgets-edit.png) |
 
+**Recent apps** (stacked-squares button) — switch between recently used apps and close them (✕ or
+*Close all*). On Ottocast the system recents button does nothing, because it belongs to the disabled
+Launcher3. Needs usage access (Android setting, or
+`adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`).
+
 **Driving mode** (car button) — up to 4 big buttons (HA tiles or apps) filling the whole panel.
 
 **On screen** (settings: pencil → gear)
-- **Gate on arrival** — when the device joins your home Wi-Fi, a large *Open gate?* banner appears.
+- **Gate on arrival** — when the device joins your home Wi-Fi, a large *Open gate?* banner appears
+  (only after at least 3 minutes away, so Wi-Fi dropouts don't trigger it).
   Nothing opens by itself: you still have to hold the button for 2 seconds.
-- **Now playing** — title, cover and ⏮ ⏯ ⏭ of any music app, in the left panel.
+- **Now playing** — title, cover and ⏮ ⏯ ⏭ of any music app, in the left panel (hidden a minute after pausing).
 - **Home Assistant notifications** — messages from the HA companion app shown as a banner
   (e.g. *Gate open for 10 minutes*). Music and notifications need notification access
   (Android setting; nothing is sent anywhere).

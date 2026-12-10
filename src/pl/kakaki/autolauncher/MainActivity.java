@@ -83,7 +83,9 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private ImageView haBtn;
     private ImageView paletteBtn; // ustawienia (w trybie edycji)
     private ImageView driveBtn;
-    /** widoczny panel: 0 = aplikacje, 1 = widżety, 2 = jazda */
+    private ImageView recentsBtn;
+    private RecentsPanel recents;
+    /** widoczny panel: 0 = aplikacje, 1 = widżety, 2 = jazda, 3 = ostatnie aplikacje */
     private int panel;
     private DrivePanel drive;
     private MediaCard media;
@@ -93,8 +95,6 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private boolean tall;
     private boolean nightApplied;
     private int ticks;
-    /** ostatnia sieć Wi-Fi (statycznie — przetrwa przebudowę ekranu po zmianie motywu) */
-    private static String lastSsid = "";
     private View arrivalBanner;
     private static final int REQ_EXPORT = 201, REQ_IMPORT = 202;
     private Themes.Theme theme;
@@ -420,6 +420,9 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         bar.addView(widgetBtn, wbLp);
         driveBtn = iconBtn(R.drawable.ic_car, getString(R.string.drive), v -> setPanel(panel == 2 ? 0 : 2));
         bar.addView(driveBtn, iconLp());
+        // ostatnie aplikacje: systemowy przycisk „ostatnie” należy do wyłączonego Launcher3
+        recentsBtn = iconBtn(R.drawable.ic_recents, getString(R.string.recents), v -> setPanel(panel == 3 ? 0 : 3));
+        bar.addView(recentsBtn, iconLp());
 
         LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(dp(36), dp(36));
         homeLp.leftMargin = dp(10);
@@ -478,6 +481,13 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         drive = new DrivePanel(this, prefs, widgets.ha, this);
         drive.view.setVisibility(View.GONE);
         right.addView(drive.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        recents = new RecentsPanel(this, this, theme.accent);
+        recents.onChanged = () -> {
+            if (panel == 3) header.setText(RecentsPanel.hasAccess(this)
+                    ? getString(R.string.recents_count, recents.count()) : getString(R.string.recents));
+        };
+        recents.view.setVisibility(View.GONE);
+        right.addView(recents.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         // Po zmianie rozmiaru siatki przelicz kafelki.
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::fitTiles);
@@ -567,7 +577,8 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 checkArrival(null);
             } else {
                 String ssid = wi.getSSID();
-                checkArrival(ssid == null || ssid.contains("unknown") ? null : ssid.replace("\"", ""));
+                // nazwa nieczytelna (np. bez lokalizacji) — brak wiedzy, stan bramy się nie zmienia
+                if (ssid != null && !ssid.contains("unknown")) checkArrival(ssid.replace("\"", ""));
                 if (ssid == null || ssid.contains("unknown")) ssid = getString(R.string.wifi_connected);
                 ssid = HaPanel.demo ? getString(R.string.wifi_demo) : ssid.replace("\"", "");
                 int lvl = WifiManager.calculateSignalLevel(wi.getRssi(), 5); // 0..4
@@ -935,6 +946,9 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         grid.setVisibility(p == 0 ? View.VISIBLE : View.GONE);
         widgets.view.setVisibility(p == 1 ? View.VISIBLE : View.GONE);
         drive.view.setVisibility(p == 2 ? View.VISIBLE : View.GONE);
+        recents.view.setVisibility(p == 3 ? View.VISIBLE : View.GONE);
+        editToggle.setVisibility(p == 3 ? View.GONE : View.VISIBLE);
+        recentsBtn.setBackground(roundBg(p == 3 ? theme.accent : 0x26FFFFFF, 18));
         if (p == 1) widgets.rebuild(); // kafelki HA odświeżają się w panelu, który jest widoczny
         hiddenToggle.setVisibility(p == 0 ? View.VISIBLE : View.GONE);
         widgetBtn.setBackground(roundBg(p == 1 ? theme.accent : 0x26FFFFFF, 18));
@@ -994,6 +1008,10 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         fitTiles();
 
         haBtn.setVisibility(showWidgets && editMode ? View.VISIBLE : View.GONE);
+        if (panel == 3) {
+            recents.rebuild(); // ustawia nagłówek z liczbą
+            return;
+        }
         if (panel == 2) {
             drive.rebuild(editMode);
             editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
@@ -1723,13 +1741,25 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     /** Wywoływane co 5 s z nazwą sieci (null = brak Wi-Fi): po wejściu do domowej sieci pokaż przycisk bramy. */
     private void checkArrival(String ssid) {
         String home = prefs.getString("arrive_ssid", ""), ent = prefs.getString("arrive_entity", "");
-        String before = lastSsid;
-        lastSsid = ssid == null ? "-" : ssid;
         if (home.isEmpty() || ent.isEmpty() || !widgets.ha.configured()) return;
-        boolean now = home.equals(ssid);
-        if (now && !home.equals(before)) showArrival(ent);
-        if (!now && arrivalBanner != null) hideBanner(arrivalBanner);
+        // Stan zapisany w ustawieniach, więc restart launchera (instalacja, brak pamięci) go nie gubi.
+        // arrive_away = od kiedy jesteśmy poza domową siecią (0 = w domu).
+        long now = System.currentTimeMillis();
+        long away = prefs.getLong("arrive_away", 0);
+        if (home.equals(ssid)) {
+            if (away > 0) {
+                prefs.edit().putLong("arrive_away", 0).apply();
+                // krótkie zaniki Wi-Fi to nie powrót do domu
+                if (now - away >= ARRIVE_AWAY_MIN) showArrival(ent);
+            }
+        } else {
+            if (away == 0) prefs.edit().putLong("arrive_away", now).apply();
+            if (arrivalBanner != null) hideBanner(arrivalBanner);
+        }
     }
+
+    /** ile trzeba być poza domową siecią, żeby powrót pokazał przycisk bramy */
+    private static final long ARRIVE_AWAY_MIN = 3 * 60_000;
 
     /** Duży baner „Otworzyć bramę?” — otwiera dopiero po przytrzymaniu przycisku przez 2 s. */
     private void showArrival(String entity) {

@@ -109,6 +109,8 @@ Von `debloat` deaktivierte Pakete: `com.cartizan.appstore` (Hersteller-App-Store
 - **Musikleiste und HA-Benachrichtigungen** benötigen Benachrichtigungszugriff:
   `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
   (rückgängig: `disallow_listener`).
+- **Die System-Taste „Letzte“ tut nichts** (sie gehört zum deaktivierten Launcher3) — die Taste für letzte
+  Apps im Launcher verwenden; sie braucht `adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`.
 - **Vor einem Zurücksetzen oder bei einer neuen Box** Einstellungen sichern: `tools/backup.sh export` (danach `import`).
 - **Wenn etwas schiefgeht** und die Box keinen Startbildschirm hat: `tools/ottocast.sh <IP> undo`
   oder manuell `adb shell pm enable com.android.launcher3`.

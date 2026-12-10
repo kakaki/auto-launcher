@@ -109,6 +109,8 @@ Pakiety wyłączane przez `debloat`: `com.cartizan.appstore` (sklep producenta),
 - **Pasek muzyki i powiadomienia z HA** wymagają dostępu do powiadomień:
   `adb shell cmd notification allow_listener pl.kakaki.autolauncher/.NotifService`
   (cofnięcie: `disallow_listener`).
+- **Systemowy przycisk „ostatnie” nic nie robi** (należy do wyłączonego Launcher3) — użyj przycisku
+  ostatnich aplikacji w launcherze; wymaga `adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`.
 - **Przed resetem lub przy nowym boksie** zapisz ustawienia: `tools/backup.sh export` (potem `import`).
 - **Gdy coś pójdzie nie tak** i boks nie ma ekranu głównego: `tools/ottocast.sh <IP> undo`
   albo ręcznie `adb shell pm enable com.android.launcher3`.

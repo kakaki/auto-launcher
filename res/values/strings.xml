@@ -152,4 +152,16 @@
     <string name="folder_removed">Removed from folder</string>
     <string name="folder_hint">Hold an app to take it out of the folder</string>
     <string name="demo_notif_title">Gate open for 10 minutes</string>
+    <string name="recents">Recent apps</string>
+    <string name="recents_count">Recent apps · %d</string>
+    <string name="recents_empty">No apps used in the last 24 hours.</string>
+    <string name="recents_need_access">To list recent apps, Auto Launcher needs usage access (an Android setting). Android does not let other apps see the system list of open apps.</string>
+    <string name="recents_grant">Grant usage access</string>
+    <string name="recents_note">Tap to switch · ✕ closes an app in the background (an app playing in the foreground cannot be closed)</string>
+    <string name="close_all">Close all</string>
+    <string name="app_closed">Closed: %s</string>
+    <string name="closed_all">Closed %1$d apps, freed %2$s</string>
+    <string name="ago_now">just now</string>
+    <string name="ago_min">%d min ago</string>
+    <string name="ago_h">%d h ago</string>
 </resources>

@@ -52,12 +52,17 @@ Na tabletach i większości urządzeń działają normalnie.
 |---|---|
 | ![Widżety](docs/screenshots/pl/02-widzety.png) | ![Edycja widżetów](docs/screenshots/pl/03-widzety-edycja.png) |
 
+**Ostatnie aplikacje** (przycisk z dwoma prostokątami) — przełączanie między ostatnio używanymi aplikacjami
+i ich zamykanie (✕ albo *Zamknij wszystkie*). Na Ottocaście systemowy przycisk „ostatnie” nic nie robi,
+bo należy do wyłączonego Launcher3. Wymaga dostępu do danych o użyciu (ustawienie Androida albo
+`adb shell appops set pl.kakaki.autolauncher GET_USAGE_STATS allow`).
+
 **Tryb jazdy** (przycisk z autem) — do 4 dużych przycisków (kafelki HA albo aplikacje) na cały panel.
 
 **Na ekranie** (ustawienia: ołówek → zębatka)
 - **Brama przy powrocie** — gdy urządzenie połączy się z domowym Wi-Fi, pojawia się duży baner
-  *Otworzyć bramę?*. Nic nie otwiera się samo: trzeba przytrzymać przycisk przez 2 sekundy.
-- **Teraz gra** — tytuł, okładka i ⏮ ⏯ ⏭ z dowolnej aplikacji muzycznej, w lewym panelu.
+  *Otworzyć bramę?* (tylko po co najmniej 3 minutach poza domem, więc zaniki Wi-Fi go nie wywołują). Nic nie otwiera się samo: trzeba przytrzymać przycisk przez 2 sekundy.
+- **Teraz gra** — tytuł, okładka i ⏮ ⏯ ⏭ z dowolnej aplikacji muzycznej, w lewym panelu (znika minutę po pauzie).
 - **Powiadomienia z Home Assistant** — wiadomości z aplikacji HA jako baner
   (np. *Brama otwarta od 10 minut*). Muzyka i powiadomienia wymagają dostępu do powiadomień
   (ustawienie Androida; nic nie jest nigdzie wysyłane).

@@ -35,6 +35,12 @@ class MediaCard {
     private boolean started;
     /** Wywoływane, gdy pasek się pokazuje albo chowa (np. żeby zrobić miejsce w lewym panelu). */
     Runnable onVisibility;
+    /** Po pauzie pasek zostaje chwilę (żeby można było wznowić), potem wracają statystyki. */
+    private static final long PAUSED_KEEP = 60_000;
+    /** kiedy muzyka przestała grać (0 = gra albo nie widzieliśmy, żeby grała) */
+    private long pausedAt;
+    private boolean wasPlaying;
+    private final Runnable recheck = this::update;
 
     private final MediaController.Callback cb = new MediaController.Callback() {
         @Override
@@ -200,8 +206,30 @@ class MediaCard {
                 art.setImageDrawable(null);
             }
         }
-        play.setImageResource(isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+        boolean playing = isPlaying();
+        play.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        view.removeCallbacks(recheck);
+        if (playing) {
+            wasPlaying = true;
+            pausedAt = 0;
+            setShown(true);
+            return;
+        }
+        if (!wasPlaying) { // wstrzymana od początku (np. po restarcie launchera) — nie zasłaniaj statystyk
+            setShown(false);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (pausedAt == 0) pausedAt = now;
+        long left = PAUSED_KEEP - (now - pausedAt);
+        if (left <= 0) {
+            wasPlaying = false;
+            pausedAt = 0;
+            setShown(false);
+            return;
+        }
         setShown(true);
+        view.postDelayed(recheck, left + 100);
     }
 
     private void setShown(boolean on) {

@@ -21,6 +21,7 @@ final class Backup {
     static String export(SharedPreferences p) throws Exception {
         JSONObject out = new JSONObject();
         for (Map.Entry<String, ?> e : p.getAll().entrySet()) {
+            if (e.getKey().equals("arrive_away")) continue; // stan chwilowy, nie ustawienie
             Object v = e.getValue();
             JSONObject o = new JSONObject();
             if (v instanceof String) o.put("t", "s").put("v", v);
