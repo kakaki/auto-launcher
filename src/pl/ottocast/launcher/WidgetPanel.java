@@ -1,0 +1,412 @@
+package pl.ottocast.launcher;
+
+import android.app.Activity;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.Context;
+import android.content.Intent;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.Space;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Pozioma lista widżetów (np. Home Assistant). Widżety wybiera systemowy
+ * selektor (Ustawienia -> AppWidgetPickActivity), który sam nadaje uprawnienie
+ * do powiązania — launcher nie potrzebuje żadnych dodatkowych uprawnień.
+ */
+class WidgetPanel {
+    static final int REQ_PICK = 101;
+    static final int REQ_CONFIGURE = 102;
+    private static final int HOST_ID = 1024;
+    private static final String KEY = "widgets";
+
+    private final Activity act;
+    private final SharedPreferences prefs;
+    private final AppWidgetHost host;
+    private final AppWidgetManager awm;
+    final HorizontalScrollView view;
+    private final LinearLayout row;
+    private int pendingId = -1;
+    final HaPanel ha;
+    private boolean editing;
+
+    void setEditing(boolean on) {
+        if (editing == on) return;
+        editing = on;
+        rebuild();
+    }
+
+    WidgetPanel(Activity act, SharedPreferences prefs) {
+        this.act = act;
+        this.prefs = prefs;
+        this.awm = AppWidgetManager.getInstance(act);
+        this.host = new AppWidgetHost(act, HOST_ID) {
+            @Override
+            protected AppWidgetHostView onCreateView(Context context, int appWidgetId, AppWidgetProviderInfo appWidget) {
+                return new ThemedHostView(context);
+            }
+        };
+        view = new HorizontalScrollView(act);
+        view.setHorizontalScrollBarEnabled(false);
+        view.setFillViewport(true);
+        row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        view.addView(row, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ha = new HaPanel(act, prefs, this::rebuild);
+        rebuild();
+    }
+
+    void start() {
+        ha.start();
+        try {
+            host.startListening();
+        } catch (Exception ignored) {
+        }
+    }
+
+    void stop() {
+        ha.stop();
+        try {
+            host.stopListening();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, act.getResources().getDisplayMetrics());
+    }
+
+    private GradientDrawable card(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(22));
+        return g;
+    }
+
+    // ------------------------------------------------------------ zapis
+
+    private List<Integer> ids() {
+        List<Integer> out = new ArrayList<>();
+        String s = prefs.getString(KEY, "");
+        for (String p : s.split(",")) {
+            if (p.isEmpty()) continue;
+            try {
+                out.add(Integer.parseInt(p));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private void save(List<Integer> ids) {
+        prefs.edit().putString(KEY, TextUtils.join(",", ids)).apply();
+    }
+
+    // ------------------------------------------------------------ widok
+
+    /**
+     * Wspólna kolejność przycisków HA ("ha:<encja>") i widżetów Androida ("w:<id>").
+     * Nowe elementy trafiają na koniec; w edycji przestawia się je strzałkami.
+     */
+    private List<String> order() {
+        List<String> keys = new ArrayList<>();
+        for (HaPanel.Tile t : ha.tiles()) keys.add("ha:" + t.entity);
+        for (int id : ids()) if (id > 0 && awm.getAppWidgetInfo(id) != null) keys.add("w:" + id);
+        List<String> out = new ArrayList<>();
+        for (String k : prefs.getString("order", "").split("\\|")) if (keys.contains(k) && !out.contains(k)) out.add(k);
+        for (String k : keys) if (!out.contains(k)) out.add(k);
+        return out;
+    }
+
+    private void move(String key, int dir) {
+        List<String> o = order();
+        int i = o.indexOf(key), j = i + dir;
+        if (i < 0 || j < 0 || j >= o.size()) return;
+        o.set(i, o.get(j));
+        o.set(j, key);
+        prefs.edit().putString("order", TextUtils.join("|", o)).apply();
+        rebuild();
+    }
+
+    /** Klucze elementów w rozmiarze średnim (pół wysokości, dwa jeden pod drugim). */
+    private java.util.Set<String> mediums() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String k : prefs.getString("medium", "").split("\\|")) if (!k.isEmpty()) out.add(k);
+        return out;
+    }
+
+    private void toggleSize(String key) {
+        java.util.Set<String> m = mediums();
+        if (!m.remove(key)) m.add(key);
+        prefs.edit().putString("medium", TextUtils.join("|", m)).apply();
+        rebuild();
+    }
+
+    void rebuild() {
+        row.removeAllViews();
+        ha.clearViews();
+        java.util.Map<String, HaPanel.Tile> tiles = new java.util.HashMap<>();
+        for (HaPanel.Tile t : ha.tiles()) tiles.put("ha:" + t.entity, t);
+        java.util.Set<String> med = mediums();
+        List<String> o = order();
+        LinearLayout column = null; // otwarta kolumna na średnie elementy
+        for (int i = 0; i < o.size(); i++) {
+            String k = o.get(i);
+            boolean m = med.contains(k);
+            View v;
+            if (k.startsWith("ha:")) {
+                v = ha.tileView(tiles.get(k), editing, m);
+            } else {
+                int id = Integer.parseInt(k.substring(2));
+                v = widgetCard(id, awm.getAppWidgetInfo(id));
+            }
+            if (editing) addMoveBar((FrameLayout) v, k, i > 0, i < o.size() - 1, m);
+            if (!m) {
+                column = null;
+                row.addView(v);
+                continue;
+            }
+            int w = v.getLayoutParams() != null ? v.getLayoutParams().width : dp(200);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (column == null) {
+                column = new LinearLayout(act);
+                column.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
+                lp.rightMargin = dp(12);
+                row.addView(column, lp);
+                column.addView(v, cl);
+                // pusta połówka, dopóki nie dojdzie drugi średni element
+                Space sp = new Space(act);
+                column.addView(sp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            } else {
+                column.removeViewAt(1);
+                ((LinearLayout.LayoutParams) column.getChildAt(0).getLayoutParams()).bottomMargin = dp(12);
+                LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) column.getLayoutParams();
+                clp.width = Math.max(clp.width, w);
+                column.addView(v, cl);
+                column = null;
+            }
+        }
+        if (editing) {
+            row.addView(ha.addTileCard());
+            row.addView(addCard());
+        }
+    }
+
+    private void addMoveBar(FrameLayout f, String key, boolean left, boolean right, boolean medium) {
+        LinearLayout bar = new LinearLayout(act);
+        bar.setGravity(Gravity.CENTER);
+        for (int d : new int[]{-1, 0, 1}) {
+            if (d == 0) {
+                // rozmiar: ikona pokazuje, na jaki układ się przełączy
+                android.widget.ImageView sz = new android.widget.ImageView(act);
+                sz.setImageResource(medium ? R.drawable.ic_size_large : R.drawable.ic_size_medium);
+                sz.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+                sz.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
+                sz.setBackground(card(0xCC1E5A8C));
+                sz.setContentDescription(medium ? "Duży" : "Średni");
+                sz.setOnClickListener(v -> toggleSize(key));
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(dp(48), dp(medium ? 36 : 44));
+                sl.leftMargin = sl.rightMargin = dp(3);
+                bar.addView(sz, sl);
+                continue;
+            }
+            TextView b = new TextView(act);
+            b.setText(d < 0 ? "◀" : "▶");
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(card(0x99000000));
+            boolean on = d < 0 ? left : right;
+            b.setAlpha(on ? 1f : 0.25f);
+            if (on) b.setOnClickListener(v -> move(key, d));
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(dp(48), dp(medium ? 36 : 44));
+            bl.leftMargin = bl.rightMargin = dp(3);
+            bar.addView(b, bl);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        lp.bottomMargin = dp(medium ? 6 : 12);
+        f.addView(bar, lp);
+    }
+
+    private int cardWidth(AppWidgetProviderInfo info) {
+        // szerokość z minimalnych wymiarów widżetu, w rozsądnych granicach
+        int min = info.minWidth > 0 ? info.minWidth : dp(250);
+        return Math.max(dp(260), Math.min(dp(520), min + dp(40)));
+    }
+
+    private View widgetCard(int id, AppWidgetProviderInfo info) {
+        FrameLayout f = new FrameLayout(act);
+        f.setBackground(card(0x1FFFFFFF));
+        f.setPadding(dp(8), dp(8), dp(8), dp(8));
+        f.setClipToOutline(true);
+        int w = cardWidth(info);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.rightMargin = dp(12);
+        f.setLayoutParams(lp);
+
+        AppWidgetHostView hv = host.createView(widgetContext(info), id, info);
+        f.addView(hv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        f.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l == or - ol && b - t == ob - ot) return;
+            float d = act.getResources().getDisplayMetrics().density;
+            int wd = (int) ((r - l - dp(16)) / d), hd = (int) ((b - t - dp(16)) / d);
+            try {
+                hv.updateAppWidgetSize(new Bundle(), wd, hd, wd, hd);
+            } catch (Exception ignored) {
+            }
+        });
+
+        TextView x = new TextView(act);
+        x.setText("✕");
+        x.setTextColor(0xCCFFFFFF);
+        x.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        x.setGravity(Gravity.CENTER);
+        x.setBackground(card(0x66000000));
+        x.setOnClickListener(v -> remove(id));
+        x.setVisibility(editing ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.END);
+        f.addView(x, xl);
+        return f;
+    }
+
+    /**
+     * Kontekst z motywem aplikacji, która dostarcza widżet. Część widżetów
+     * (np. Home Assistant) używa w układzie atrybutów ze swojego motywu
+     * (?attr/...), których motyw launchera nie zna — bez tego rysowanie się wywraca.
+     */
+    private Context widgetContext(AppWidgetProviderInfo info) {
+        try {
+            String pkg = info.provider.getPackageName();
+            Context pc = act.createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY);
+            int theme = act.getPackageManager().getApplicationInfo(pkg, 0).theme;
+            ContextThemeWrapper ctx = new ContextThemeWrapper(pc, theme != 0 ? theme : android.R.style.Theme_DeviceDefault);
+            // Motyw specjalnie dla widżetów, np. Theme.HomeAssistant -> Theme.HomeAssistant.Widget
+            if (theme != 0) {
+                try {
+                    String name = pc.getResources().getResourceEntryName(theme);
+                    int w = pc.getResources().getIdentifier(name + ".Widget", "style", pkg);
+                    if (w == 0) w = pc.getResources().getIdentifier(name.replace('.', '_') + "_Widget", "style", pkg);
+                    if (w != 0) ctx.getTheme().applyStyle(w, true);
+                } catch (Exception ignored) {
+                }
+            }
+            return ctx;
+        } catch (Exception e) {
+            return act.getApplicationContext();
+        }
+    }
+
+    /** Widok startowy widżetu rysowany z motywem dostarczonym przez launcher (widgetContext). */
+    static class ThemedHostView extends AppWidgetHostView {
+        ThemedHostView(Context themed) {
+            super(themed);
+        }
+
+        @Override
+        protected View getDefaultView() {
+            AppWidgetProviderInfo info = getAppWidgetInfo();
+            if (info != null && info.initialLayout != 0) {
+                try {
+                    Context c = getContext();
+                    return LayoutInflater.from(c).cloneInContext(c).inflate(info.initialLayout, this, false);
+                } catch (Exception ignored) {
+                }
+            }
+            return super.getDefaultView();
+        }
+    }
+
+    private View addCard() {
+        TextView t = new TextView(act);
+        t.setText("+\nWidżet Androida");
+        t.setTextColor(0xB3FFFFFF);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = card(0x14FFFFFF);
+        g.setStroke(dp(2), 0x33FFFFFF, dp(8), dp(6));
+        t.setBackground(g);
+        t.setOnClickListener(v -> pick());
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT));
+        return t;
+    }
+
+    // ------------------------------------------------------------ dodawanie / usuwanie
+
+    private void pick() {
+        pendingId = host.allocateAppWidgetId();
+        Intent i = new Intent(AppWidgetManager.ACTION_APPWIDGET_PICK);
+        i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId);
+        i.putParcelableArrayListExtra(AppWidgetManager.EXTRA_CUSTOM_INFO, new ArrayList<>());
+        i.putParcelableArrayListExtra(AppWidgetManager.EXTRA_CUSTOM_EXTRAS, new ArrayList<>());
+        try {
+            act.startActivityForResult(i, REQ_PICK);
+        } catch (Exception e) {
+            host.deleteAppWidgetId(pendingId);
+            pendingId = -1;
+            Toast.makeText(act, "Brak systemowego wyboru widżetów", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** @return true, jeśli wynik dotyczył widżetów */
+    boolean onResult(int req, int res, Intent data) {
+        if (req != REQ_PICK && req != REQ_CONFIGURE) return false;
+        int id = data != null ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingId) : pendingId;
+        if (res != Activity.RESULT_OK || id == -1) {
+            if (id != -1) host.deleteAppWidgetId(id);
+            pendingId = -1;
+            return true;
+        }
+        AppWidgetProviderInfo info = awm.getAppWidgetInfo(id);
+        if (info == null) {
+            host.deleteAppWidgetId(id);
+            pendingId = -1;
+            return true;
+        }
+        if (req == REQ_PICK && info.configure != null) {
+            pendingId = id;
+            try {
+                host.startAppWidgetConfigureActivityForResult(act, id, 0, REQ_CONFIGURE, null);
+                return true;
+            } catch (Exception e) {
+                // nie da się skonfigurować — dodaj bez konfiguracji
+            }
+        }
+        List<Integer> list = ids();
+        if (!list.contains(id)) list.add(id);
+        save(list);
+        pendingId = -1;
+        rebuild();
+        return true;
+    }
+
+    private void remove(int id) {
+        List<Integer> list = ids();
+        list.remove(Integer.valueOf(id));
+        save(list);
+        host.deleteAppWidgetId(id);
+        rebuild();
+    }
+}

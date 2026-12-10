@@ -1,0 +1,711 @@
+package pl.ottocast.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Kafelki Home Assistant: stan na żywo i przełączanie przez REST API HA
+ * (najpierw sieć domowa, potem Nabu Casa). Token wpisuje użytkownik w trybie edycji.
+ * Widżety z aplikacji HA nie działają na tym boksie — AWBMS blokuje im broadcasty.
+ */
+class HaPanel {
+    // Adresy, token i webhooki ustawia się na ekranie (okno „Połączenie HA”), nic nie jest wpisane w kod.
+    private static final String KEY_LOCAL = "ha_local";
+    private static final String KEY_REMOTE = "ha_remote";
+    private static final String KEY_HOOK_LOCAL = "ha_hook_local";
+    private static final String KEY_HOOK_CLOUD = "ha_hook_cloud";
+
+    private static final String KEY_TOKEN = "ha_token";
+    private static final String KEY_TILES = "ha_tiles";
+    private static final int TILE_BG = 0x1FFFFFFF;
+    private static final String[] DOMAINS = {"cover", "light", "switch", "lock", "fan", "input_boolean",
+            "script", "scene", "button", "input_button", "automation"};
+
+    private final Activity act;
+    private final SharedPreferences prefs;
+    private final Runnable onChanged;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Map<String, JSONObject> states = new HashMap<>();
+    private final Map<String, Runnable> refreshers = new HashMap<>();
+    /** która baza ostatnio działała: 0 = dom, 1 = Nabu Casa */
+    private volatile int preferred = 0;
+    private boolean polling;
+
+    HaPanel(Activity act, SharedPreferences prefs, Runnable onChanged) {
+        this.act = act;
+        this.prefs = prefs;
+        this.onChanged = onChanged;
+    }
+
+    // ------------------------------------------------------------ konfiguracja
+
+    static class Tile {
+        String entity, label;
+        int hold;
+
+        Tile(String entity, String label, int hold) {
+            this.entity = entity;
+            this.label = label;
+            this.hold = hold;
+        }
+    }
+
+    List<Tile> tiles() {
+        List<Tile> out = new ArrayList<>();
+        String raw = prefs.getString(KEY_TILES, null);
+        if (raw == null) { // pierwsze uruchomienie
+            out.add(new Tile("cover.brama", "Brama", 3));
+            out.add(new Tile("cover.garaz", "Garaż", 3));
+            save(out);
+            return out;
+        }
+        try {
+            JSONArray a = new JSONArray(raw);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                out.add(new Tile(o.getString("e"), o.optString("n", o.getString("e")), o.optInt("h", 0)));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private void save(List<Tile> list) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Tile t : list) a.put(new JSONObject().put("e", t.entity).put("n", t.label).put("h", t.hold));
+        } catch (Exception ignored) {
+        }
+        prefs.edit().putString(KEY_TILES, a.toString()).apply();
+    }
+
+    private String token() {
+        return prefs.getString(KEY_TOKEN, "");
+    }
+
+    private String pref(String key) {
+        String v = prefs.getString(key, "").trim();
+        while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
+        return v;
+    }
+
+    /** Czy jest token i choć jeden adres HA. */
+    boolean configured() {
+        return hasToken() && !(pref(KEY_LOCAL).isEmpty() && pref(KEY_REMOTE).isEmpty());
+    }
+
+    boolean hasToken() {
+        return !token().isEmpty();
+    }
+
+    // ------------------------------------------------------------ HTTP
+
+    private String request(String method, String path, String body) throws Exception {
+        String local = pref(KEY_LOCAL), remote = pref(KEY_REMOTE);
+        String[] bases = preferred == 0 ? new String[]{local, remote} : new String[]{remote, local};
+        Exception last = new Exception("brak adresu HA");
+        for (String base : bases) {
+            if (base.isEmpty()) continue;
+            try {
+                String r = http(method, base + path, body, base.equals(local) ? 1200 : 8000, true);
+                preferred = base.equals(local) ? 0 : 1;
+                return r;
+            } catch (SecurityException e) {
+                throw e; // zły token — nie ma sensu próbować drugiej drogi
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+
+    private String http(String method, String url, String body, int timeout, boolean auth) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(timeout);
+            c.setReadTimeout(Math.max(timeout, 5000));
+            c.setRequestMethod(method);
+            if (auth) c.setRequestProperty("Authorization", "Bearer " + token());
+            c.setRequestProperty("Content-Type", "application/json");
+            if (body != null) {
+                c.setDoOutput(true);
+                c.getOutputStream().write(body.getBytes("UTF-8"));
+            }
+            int code = c.getResponseCode();
+            if (code == 401 || code == 403) throw new SecurityException("token");
+            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private boolean webhook(String entity) {
+        String body = "{\"entity_id\":\"" + entity + "\"}";
+        String[] urls = {pref(KEY_HOOK_LOCAL), pref(KEY_HOOK_CLOUD)};
+        for (int i = 0; i < urls.length; i++) {
+            String url = urls[i];
+            if (url.isEmpty()) continue;
+            try {
+                http("POST", url, body, i == 0 ? 1200 : 8000, false);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
+    }
+
+    /** Przełącza encję; zwraca null przy sukcesie albo komunikat błędu. */
+    private String toggle(String entity) {
+        if (!hasToken()) return webhook(entity) ? null : "brak połączenia z HA";
+        String domain = entity.substring(0, entity.indexOf('.'));
+        String service;
+        switch (domain) {
+            case "cover": service = "cover/toggle"; break;
+            case "lock":
+                JSONObject s = states.get(entity);
+                service = s != null && "locked".equals(s.optString("state")) ? "lock/unlock" : "lock/lock";
+                break;
+            case "script": service = "script/turn_on"; break;
+            case "scene": service = "scene/turn_on"; break;
+            case "button": service = "button/press"; break;
+            case "input_button": service = "input_button/press"; break;
+            case "automation": service = "automation/trigger"; break;
+            default: service = "homeassistant/toggle";
+        }
+        try {
+            request("POST", "/api/services/" + service, "{\"entity_id\":\"" + entity + "\"}");
+            return null;
+        } catch (SecurityException e) {
+            return "zły token HA";
+        } catch (Exception e) {
+            return "brak połączenia z HA";
+        }
+    }
+
+    // ------------------------------------------------------------ odświeżanie stanu
+
+    void start() {
+        if (polling) return;
+        polling = true;
+        ui.post(poll);
+    }
+
+    void stop() {
+        polling = false;
+        ui.removeCallbacks(poll);
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (!polling) return;
+            refreshNow();
+            ui.postDelayed(this, 5000);
+        }
+    };
+
+    private void refreshNow() {
+        if (!configured()) return;
+        List<Tile> list = tiles();
+        if (list.isEmpty()) return;
+        new Thread(() -> {
+            Map<String, JSONObject> got = new HashMap<>();
+            for (Tile t : list) {
+                try {
+                    got.put(t.entity, new JSONObject(request("GET", "/api/states/" + t.entity, null)));
+                } catch (Exception ignored) {
+                }
+            }
+            ui.post(() -> {
+                states.putAll(got);
+                for (Runnable r : refreshers.values()) r.run();
+            });
+        }).start();
+    }
+
+    // ------------------------------------------------------------ widok kafelka
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, act.getResources().getDisplayMetrics());
+    }
+
+    private GradientDrawable card(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(22));
+        return g;
+    }
+
+    private static int iconFor(String entity, String label, JSONObject st) {
+        String dc = st != null ? st.optJSONObject("attributes") != null
+                ? st.optJSONObject("attributes").optString("device_class", "") : "" : "";
+        String n = (entity + " " + label).toLowerCase(Locale.ROOT);
+        if ("garage".equals(dc) || n.contains("gara")) return R.drawable.ic_garage;
+        if ("gate".equals(dc) || n.contains("bram") || n.contains("furt")) return R.drawable.ic_gate;
+        if (entity.startsWith("light.")) return R.drawable.ic_bulb;
+        if (entity.startsWith("cover.")) return R.drawable.ic_gate;
+        return R.drawable.ic_power;
+    }
+
+    private static String stateText(String entity, JSONObject st) {
+        if (st == null) return "";
+        String s = st.optString("state");
+        switch (s) {
+            case "open": return "Otwarta";
+            case "closed": return "Zamknięta";
+            case "opening": return "Otwiera się…";
+            case "closing": return "Zamyka się…";
+            case "on": return "Włączone";
+            case "off": return "Wyłączone";
+            case "locked": return "Zamknięte na klucz";
+            case "unlocked": return "Otwarte";
+            case "unavailable": return "Niedostępne";
+            case "unknown": return "Nieznany stan";
+            default: return entity.startsWith("script.") || entity.startsWith("scene.") ? "" : s;
+        }
+    }
+
+    private static boolean active(JSONObject st) {
+        if (st == null) return false;
+        String s = st.optString("state");
+        return s.equals("open") || s.equals("opening") || s.equals("closing") || s.equals("on") || s.equals("unlocked");
+    }
+
+    View tileView(Tile tile, boolean editing, boolean compact) {
+        FrameLayout frame = new FrameLayout(act);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.rightMargin = dp(12);
+        frame.setLayoutParams(lp);
+
+        LinearLayout t = new LinearLayout(act);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(card(TILE_BG));
+        frame.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView iv = new ImageView(act);
+        t.addView(iv, new LinearLayout.LayoutParams(dp(compact ? 44 : 84), dp(compact ? 44 : 84)));
+
+        TextView name = new TextView(act);
+        name.setText(tile.label);
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 19 : 26);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nl.topMargin = dp(compact ? 4 : 12);
+        t.addView(name, nl);
+
+        TextView state = new TextView(act);
+        state.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 15 : 18);
+        state.setGravity(Gravity.CENTER);
+        t.addView(state, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final String idle = editing ? "dotknij, aby edytować"
+                : tile.hold > 0 ? "przytrzymaj " + tile.hold + " s" : "dotknij, aby przełączyć";
+        TextView hint = new TextView(act);
+        hint.setText(idle);
+        hint.setTextColor(0x80FFFFFF);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 12 : 14);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hl.topMargin = dp(compact ? 2 : 8);
+        if (compact && editing) hint.setVisibility(View.GONE);
+        t.addView(hint, hl);
+
+        final boolean[] busy = {false};
+        Runnable paint = () -> {
+            JSONObject st = states.get(tile.entity);
+            iv.setImageResource(iconFor(tile.entity, tile.label, st));
+            boolean on = active(st);
+            iv.setColorFilter(on ? 0xFFFFC107 : Color.WHITE);
+            state.setText(configured() ? stateText(tile.entity, st) : "");
+            state.setTextColor(on ? 0xFFFFC107 : 0xCCFFFFFF);
+            if (!busy[0]) t.setBackground(card(on ? 0x33FFC107 : TILE_BG));
+        };
+        paint.run();
+        refreshers.put(tile.entity, paint);
+
+        if (editing) {
+            t.setOnClickListener(v -> editTile(tile));
+            TextView x = new TextView(act);
+            x.setText("✕");
+            x.setTextColor(Color.WHITE);
+            x.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            x.setGravity(Gravity.CENTER);
+            x.setBackground(card(0x99B3261E));
+            x.setOnClickListener(v -> removeTile(tile.entity));
+            int xs = compact ? 30 : 36;
+            FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(dp(xs), dp(xs), Gravity.TOP | Gravity.END);
+            xl.topMargin = dp(compact ? 4 : 8);
+            xl.rightMargin = dp(compact ? 4 : 8);
+            frame.addView(x, xl);
+            return frame;
+        }
+
+        Runnable fire = () -> {
+            busy[0] = true;
+            t.setBackground(card(0x40FFFFFF));
+            hint.setText("wysyłam…");
+            new Thread(() -> {
+                String err = toggle(tile.entity);
+                ui.post(() -> {
+                    t.setBackground(card(err == null ? 0xFF1E7D4F : 0xFFB3261E));
+                    hint.setText(err == null ? "wysłano ✓" : err);
+                    ui.postDelayed(() -> {
+                        busy[0] = false;
+                        hint.setText(idle);
+                        paint.run();
+                    }, 2000);
+                    ui.postDelayed(this::refreshNow, 1500);
+                });
+            }).start();
+        };
+
+        if (tile.hold <= 0) {
+            t.setOnClickListener(v -> { if (!busy[0]) fire.run(); });
+            return frame;
+        }
+
+        // Przytrzymanie: przypadkowe dotknięcie nic nie robi.
+        final long[] start = {0};
+        final long holdMs = tile.hold * 1000L;
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            long left = holdMs - (SystemClock.uptimeMillis() - start[0]);
+            if (left <= 0) {
+                start[0] = 0;
+                fire.run();
+                return;
+            }
+            t.setBackground(card(blend(TILE_BG, 0xCC1E7D4F, 1f - left / (float) holdMs)));
+            hint.setText("trzymaj… " + (int) Math.ceil(left / 1000.0));
+            t.postDelayed(tick[0], 50);
+        };
+        t.setOnTouchListener((v, e) -> {
+            if (busy[0]) return true;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    start[0] = SystemClock.uptimeMillis();
+                    t.post(tick[0]);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (start[0] != 0) {
+                        start[0] = 0;
+                        t.removeCallbacks(tick[0]);
+                        hint.setText(idle);
+                        paint.run();
+                        t.setBackground(card(active(states.get(tile.entity)) ? 0x33FFC107 : TILE_BG));
+                    }
+                    break;
+            }
+            return true;
+        });
+        return frame;
+    }
+
+    /** Karty widoczne tylko w trybie edycji: dodanie kafelka i token. */
+    View addTileCard() {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.rightMargin = dp(12);
+        box.setLayoutParams(lp);
+
+        TextView add = dashed("+\nPrzycisk HA");
+        add.setOnClickListener(v -> {
+            if (!configured()) tokenDialog(this::pickEntity);
+            else pickEntity();
+        });
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f);
+        box.addView(add, al);
+
+        TextView tok = dashed(configured() ? "Połączenie HA ✓\n(zmień)" : "Połączenie HA\n(ustaw)");
+        tok.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tok.setOnClickListener(v -> tokenDialog(onChanged));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        tl.topMargin = dp(12);
+        box.addView(tok, tl);
+        return box;
+    }
+
+    private TextView dashed(String text) {
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setTextColor(0xB3FFFFFF);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = card(0x14FFFFFF);
+        g.setStroke(dp(2), 0x33FFFFFF, dp(8), dp(6));
+        t.setBackground(g);
+        return t;
+    }
+
+    // ------------------------------------------------------------ dialogi
+
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+    }
+
+    private EditText field(LinearLayout box, String label, String key, String hint, boolean secret) {
+        TextView l = new TextView(act);
+        l.setText(label);
+        l.setTextColor(0xCCFFFFFF);
+        l.setPadding(0, dp(10), 0, 0);
+        box.addView(l);
+        EditText e = new EditText(act);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setText(prefs.getString(key, ""));
+        e.setInputType(InputType.TYPE_CLASS_TEXT | (secret
+                ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_VARIATION_URI));
+        box.addView(e);
+        return e;
+    }
+
+    /** Okno „Połączenie HA”: adresy, token i webhooki — zapisywane tylko na tym urządzeniu. */
+    private void tokenDialog(Runnable then) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), dp(8));
+        TextView info = new TextView(act);
+        info.setText("Wszystko zostaje tylko na tym boksie. Token: Home Assistant → Profil → Bezpieczeństwo → "
+                + "Tokeny długoterminowe. Najpierw używany jest adres w domu, potem zdalny.");
+        info.setTextColor(0xCCFFFFFF);
+        box.addView(info);
+        EditText local = field(box, "Adres w domu", KEY_LOCAL, "http://192.168.x.x:8123", false);
+        EditText remote = field(box, "Adres zdalny (np. Nabu Casa)", KEY_REMOTE, "https://….ui.nabu.casa", false);
+        EditText in = field(box, "Token", KEY_TOKEN, "token", true);
+        EditText hl = field(box, "Webhook w domu (opcjonalnie, gdy brak tokenu)", KEY_HOOK_LOCAL,
+                "http://…/api/webhook/…", true);
+        EditText hc = field(box, "Webhook zdalny (opcjonalnie, np. hooks.nabu.casa)", KEY_HOOK_CLOUD,
+                "https://hooks.nabu.casa/…", true);
+        android.widget.ScrollView sv = new android.widget.ScrollView(act);
+        sv.addView(box);
+        dialog().setTitle("Połączenie z Home Assistant")
+                .setView(sv)
+                .setPositiveButton("Zapisz", (d, w) -> {
+                    String tok = in.getText().toString().trim();
+                    prefs.edit().putString(KEY_TOKEN, tok)
+                            .putString(KEY_LOCAL, local.getText().toString().trim())
+                            .putString(KEY_REMOTE, remote.getText().toString().trim())
+                            .putString(KEY_HOOK_LOCAL, hl.getText().toString().trim())
+                            .putString(KEY_HOOK_CLOUD, hc.getText().toString().trim())
+                            .apply();
+                    preferred = 0;
+                    if (tok.isEmpty() || !configured()) {
+                        onChanged.run();
+                        return;
+                    }
+                    new Thread(() -> {
+                        String msg;
+                        try {
+                            request("GET", "/api/", null);
+                            msg = "Połączono z Home Assistant ✓";
+                        } catch (SecurityException e) {
+                            msg = "Home Assistant odrzucił token";
+                        } catch (Exception e) {
+                            msg = "Brak połączenia z Home Assistant";
+                        }
+                        String m = msg;
+                        ui.post(() -> {
+                            android.widget.Toast.makeText(act, m, android.widget.Toast.LENGTH_LONG).show();
+                            refreshNow();
+                            if (then != null) then.run();
+                        });
+                    }).start();
+                })
+                .setNeutralButton("Wyczyść wszystko", (d, w) -> {
+                    prefs.edit().remove(KEY_TOKEN).remove(KEY_LOCAL).remove(KEY_REMOTE)
+                            .remove(KEY_HOOK_LOCAL).remove(KEY_HOOK_CLOUD).apply();
+                    onChanged.run();
+                })
+                .setNegativeButton("Anuluj", null)
+                .show();
+    }
+
+    private void pickEntity() {
+        new Thread(() -> {
+            List<String[]> items = new ArrayList<>();
+            String err = null;
+            try {
+                JSONArray all = new JSONArray(request("GET", "/api/states", null));
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject o = all.getJSONObject(i);
+                    String id = o.getString("entity_id");
+                    String dom = id.substring(0, id.indexOf('.'));
+                    boolean ok = false;
+                    for (String d : DOMAINS) if (d.equals(dom)) ok = true;
+                    if (!ok) continue;
+                    JSONObject at = o.optJSONObject("attributes");
+                    String fn = at != null ? at.optString("friendly_name", id) : id;
+                    items.add(new String[]{id, fn});
+                }
+                items.sort((a, b) -> {
+                    int pa = a[0].startsWith("cover.") ? 0 : 1, pb = b[0].startsWith("cover.") ? 0 : 1;
+                    return pa != pb ? pa - pb : a[1].compareToIgnoreCase(b[1]);
+                });
+            } catch (SecurityException e) {
+                err = "Home Assistant odrzucił token";
+            } catch (Exception e) {
+                err = "Brak połączenia z Home Assistant";
+            }
+            String e2 = err;
+            ui.post(() -> {
+                if (e2 != null) {
+                    android.widget.Toast.makeText(act, e2, android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showPicker(items);
+            });
+        }).start();
+    }
+
+    private void showPicker(List<String[]> items) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        EditText search = new EditText(act);
+        search.setHint("szukaj (np. brama, garaż)");
+        search.setSingleLine(true);
+        box.addView(search);
+        ListView list = new ListView(act);
+        List<String[]> shown = new ArrayList<>(items);
+        List<String> labels = new ArrayList<>();
+        for (String[] it : shown) labels.add(it[1] + "\n" + it[0]);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, labels);
+        list.setAdapter(ad);
+        box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
+        AlertDialog d = dialog().setTitle("Wybierz encję").setView(box).setNegativeButton("Anuluj", null).create();
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                String q = s.toString().toLowerCase(Locale.ROOT).trim();
+                shown.clear();
+                labels.clear();
+                for (String[] it : items) {
+                    if (q.isEmpty() || it[0].toLowerCase(Locale.ROOT).contains(q) || it[1].toLowerCase(Locale.ROOT).contains(q)) {
+                        shown.add(it);
+                        labels.add(it[1] + "\n" + it[0]);
+                    }
+                }
+                ad.notifyDataSetChanged();
+            }
+        });
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            d.dismiss();
+            String[] it = shown.get(pos);
+            boolean risky = it[0].startsWith("cover.") || it[0].startsWith("lock.");
+            tileDialog(new Tile(it[0], it[1], risky ? 3 : 0), true);
+        });
+        d.show();
+    }
+
+    private void editTile(Tile tile) {
+        tileDialog(tile, false);
+    }
+
+    private void tileDialog(Tile tile, boolean isNew) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView ent = new TextView(act);
+        ent.setText(tile.entity);
+        ent.setTextColor(0x99FFFFFF);
+        box.addView(ent);
+        EditText name = new EditText(act);
+        name.setHint("nazwa na kafelku");
+        name.setSingleLine(true);
+        name.setText(tile.label);
+        box.addView(name);
+        CheckBox hold = new CheckBox(act);
+        hold.setText("Wymagaj przytrzymania 3 s (bramy, zamki)");
+        hold.setChecked(tile.hold > 0);
+        box.addView(hold);
+        dialog().setTitle(isNew ? "Nowy przycisk HA" : "Edytuj przycisk")
+                .setView(box)
+                .setPositiveButton("Zapisz", (d, w) -> {
+                    List<Tile> list = tiles();
+                    String label = name.getText().toString().trim();
+                    Tile nt = new Tile(tile.entity, label.isEmpty() ? tile.entity : label, hold.isChecked() ? 3 : 0);
+                    boolean replaced = false;
+                    for (int i = 0; i < list.size(); i++) {
+                        if (list.get(i).entity.equals(tile.entity)) {
+                            list.set(i, nt);
+                            replaced = true;
+                        }
+                    }
+                    if (!replaced) list.add(nt);
+                    save(list);
+                    onChanged.run();
+                    refreshNow();
+                })
+                .setNegativeButton("Anuluj", null)
+                .show();
+    }
+
+    private void removeTile(String entity) {
+        List<Tile> list = tiles();
+        list.removeIf(t -> t.entity.equals(entity));
+        save(list);
+        refreshers.remove(entity);
+        onChanged.run();
+    }
+
+    void clearViews() {
+        refreshers.clear();
+    }
+
+    private static int blend(int a, int b, float p) {
+        p = Math.max(0f, Math.min(1f, p));
+        int r = 0;
+        for (int sh = 0; sh <= 24; sh += 8) {
+            int ca = (a >>> sh) & 0xFF, cb = (b >>> sh) & 0xFF;
+            r |= ((int) (ca + (cb - ca) * p) & 0xFF) << sh;
+        }
+        return r;
+    }
+}

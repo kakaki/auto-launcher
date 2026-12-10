@@ -1,0 +1,10 @@
+# wyniki budowania
+build/
+*.apk
+
+# klucz podpisu (build.sh generuje nowy, jeśli brak)
+keys/
+*.jks
+*.keystore
+
+.DS_Store
