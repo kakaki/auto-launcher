@@ -2270,16 +2270,27 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
 
     private void checkSaver() {
         int m = prefs.getInt("saver_min", 0);
-        if (m <= 0 || saver != null || !hasWindowFocus()) return; // okno dialogowe na wierzchu — nie przeszkadzaj
+        if (saver != null) { // co minutę lekko przesuwa treść, żeby ekran się nie wypalał
+            if (ticks % 12 == 0 && saver instanceof ViewGroup && ((ViewGroup) saver).getChildCount() > 0) {
+                View c = ((ViewGroup) saver).getChildAt(0);
+                c.setTranslationX((float) ((Math.random() - 0.5) * dp(240)));
+                c.setTranslationY((float) ((Math.random() - 0.5) * dp(80)));
+            }
+            return;
+        }
+        if (m <= 0 || !hasWindowFocus()) return; // okno dialogowe na wierzchu — nie przeszkadzaj
         if (System.currentTimeMillis() - lastTouch >= m * 60_000L) showSaver();
     }
 
     private void showSaver() {
         android.widget.FrameLayout root = (android.widget.FrameLayout) banners.getParent();
+        android.widget.FrameLayout bg = new android.widget.FrameLayout(this); // pełne czarne tło
+        bg.setBackgroundColor(0xFF000000);
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setGravity(Gravity.CENTER);
-        v.setBackgroundColor(0xFF000000);
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        bg.addView(v, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("HH:mm");
@@ -2313,9 +2324,10 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             t.setPadding(0, dp(18), 0, 0);
             v.addView(t);
         }
-        v.setAlpha(nightApplied ? 0.45f : 0.9f); // nocą przyciemniony
-        saver = v;
-        root.addView(v, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        for (int i = 0; i < v.getChildCount(); i++) ((TextView) v.getChildAt(i)).setGravity(Gravity.CENTER);
+        v.setAlpha(nightApplied ? 0.45f : 0.9f); // nocą przyciemniony (tylko treść, tło zostaje czarne)
+        saver = bg;
+        root.addView(bg, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void hideSaver() {
