@@ -209,7 +209,7 @@
     <string name="update_available">Auto Launcher %s is available</string>
     <string name="update_current">Installed: %s</string>
     <string name="update_install">Install</string>
-    <string name="update_need_access">Allow Auto Launcher to install apps, then tap Install again</string>
+    <string name="update_need_access">Allow Auto Launcher to install apps, then come back — the installation will continue</string>
     <string name="update_downloading">Downloading version %s…</string>
     <string name="update_failed">Update failed</string>
 </resources>

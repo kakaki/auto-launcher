@@ -209,7 +209,7 @@
     <string name="update_available">Dostępny Auto Launcher %s</string>
     <string name="update_current">Zainstalowana: %s</string>
     <string name="update_install">Zainstaluj</string>
-    <string name="update_need_access">Zezwól Auto Launcherowi na instalowanie aplikacji i dotknij Zainstaluj jeszcze raz</string>
+    <string name="update_need_access">Zezwól Auto Launcherowi na instalowanie aplikacji i wróć — instalacja ruszy sama</string>
     <string name="update_downloading">Pobieram wersję %s…</string>
     <string name="update_failed">Aktualizacja nie powiodła się</string>
 </resources>

@@ -219,6 +219,11 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         // Tylko ulubione/ukryte mogły się zmienić w międzyczasie.
         if (!all.isEmpty()) refresh();
         lastTouch = System.currentTimeMillis();
+        if (installPending) { // wraca z ekranu zgody na instalację
+            if (getPackageManager().canRequestPackageInstalls()) installUpdate();
+            else offerUpdate(updateVersion, updateUrl); // bez zgody — baner zostaje
+            installPending = false;
+        }
         ui.removeCallbacks(statsTick);
         ui.post(statsTick);
         applyBrightness();
@@ -2081,6 +2086,8 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     // ---------------------------------------------------------------- aktualizacje z GitHuba
 
     private String updateVersion, updateUrl;
+    /** czeka na zgodę „Instalowanie nieznanych aplikacji” — po powrocie instalacja rusza sama */
+    private boolean installPending;
 
     /** Raz na 12 godzin (jeśli włączone) sprawdza najnowsze wydanie na GitHubie. */
     private void autoUpdateCheck() {
@@ -2104,9 +2111,11 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private void installUpdate() {
         if (updateUrl == null) return;
         if (!Updater.ensureInstallAccess(this)) {
+            installPending = true;
             Toast.makeText(this, R.string.update_need_access, Toast.LENGTH_LONG).show();
             return;
         }
+        installPending = false;
         Toast.makeText(this, getString(R.string.update_downloading, updateVersion), Toast.LENGTH_LONG).show();
         Updater.install(this, updateUrl, err ->
                 showBanner(R.drawable.ic_download, getString(R.string.update_failed), err, 20_000));
