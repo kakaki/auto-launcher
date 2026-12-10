@@ -8,3 +8,6 @@ keys/
 *.keystore
 
 .DS_Store
+
+# lokalne ustawienia HA (adresy, token, webhooki)
+*.env

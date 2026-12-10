@@ -1,36 +1,106 @@
 # Auto Launcher
 
-Lekki launcher na Androida do samochodowych boksów CarPlay/Android Auto
-(testowany na Ottocast Play2Video Pro, Android 12, ekran 1920×720).
+Lekki, szybki launcher na Androida do samochodowych boksów multimedialnych
+(CarPlay / Android Auto → Android) i tabletów w aucie — z wbudowanymi kafelkami
+**Home Assistant**: otwierasz bramę i garaż prosto z ekranu auta, także spoza domu.
+
+![Aplikacje](docs/screenshots/01-aplikacje.png)
+
+> Projekt niezależny, niezwiązany z Ottocast, Apple, Google ani Home Assistant.
+> Nazwy produktów służą wyłącznie do opisu zgodności.
+
+## Gdzie działa
+
+- **Ottocast Play2Video Pro** (Android 12, Allwinner H618, ekran 1920×720) — tu powstał
+  i jest używany na co dzień. Instrukcja i skrypt: [docs/ottocast.md](docs/ottocast.md).
+- **Tablety i inne urządzenia z Androidem 10+** w poziomie — układ dopasowuje się do ekranu
+  (sprawdzone na emulatorze tabletu 2560×1600).
+
+![Tablet](docs/screenshots/08-tablet.png)
 
 ## Funkcje
 
-- zegar, data, skróty (Sklep Play, Wi-Fi, Bluetooth, Ustawienia), stan RAM / dysku / CPU / Wi-Fi
-- siatka aplikacji z ukrywaniem
-- panel widżetów: widżety Androida oraz kafelki Home Assistant
-  - stan na żywo (REST API, odświeżanie co 5 s), przełączanie dotknięciem
-  - przytrzymanie 3 s dla bram i zamków
-  - najpierw sieć domowa, potem zdalnie (np. Nabu Casa)
-  - edycja na ekranie (ołówek): dodawanie z listy encji, nazwa, usuwanie,
-    kolejność ◀ ▶, rozmiar duży / średni (dwa średnie w jednej kolumnie)
+**Ekran główny**
+- duży zegar i data, skróty (Sklep Play, Wi-Fi, Bluetooth, Ustawienia)
+- RAM, dysk, temperatura CPU, czas pracy, siła sygnału Wi-Fi
+- siatka aplikacji: ulubione na początku, ukrywanie, kolejność przez **przeciąganie**
+- menu po przytrzymaniu: ulubione, ukryj, informacje, odinstaluj
 
-Adresy Home Assistant (w domu i zdalny), token oraz opcjonalne webhooki ustawia się
-na urządzeniu: tryb edycji → „Połączenie HA”. Zostają tylko w jego pamięci —
-w kodzie nie ma żadnych adresów ani kluczy.
+| Edycja aplikacji | Menu aplikacji |
+|---|---|
+| ![Edycja](docs/screenshots/04-aplikacje-edycja.png) | ![Menu](docs/screenshots/07-menu.png) |
+
+**Kafelki Home Assistant**
+- stan na żywo (odświeżanie co 5 s): otwarta / zamknięta / w ruchu, włączone / wyłączone
+- przełączanie dotknięciem, a dla bram i zamków **przytrzymanie 3 s** (żeby nic nie otworzyć przypadkiem)
+- najpierw sieć domowa, a gdy jej nie ma — adres zdalny (np. Nabu Casa), więc działa z hotspotu w telefonie
+- kafelki duże albo średnie (dwa jeden pod drugim), do tego zwykłe widżety Androida
+- wszystko ustawiane na ekranie: lista encji z wyszukiwarką, nazwa, rozmiar, kolejność
+
+| Widżety | Edycja widżetów |
+|---|---|
+| ![Widżety](docs/screenshots/02-widzety.png) | ![Edycja widżetów](docs/screenshots/03-widzety-edycja.png) |
+
+**Wygląd** — 8 motywów (m.in. Noc, Grafit, Ocean, Zachód, Czerń OLED, tapeta systemowa).
+
+| Motywy | Motyw „Ocean” |
+|---|---|
+| ![Motywy](docs/screenshots/06-motywy.png) | ![Ocean](docs/screenshots/05-motyw-ocean.png) |
+
+## Instalacja
+
+1. Pobierz `AutoLauncher.apk` z [Releases](../../releases) albo zbuduj sam (niżej).
+2. Zainstaluj: `adb install AutoLauncher.apk` (albo otwórz plik na urządzeniu i zezwól na instalację z tego źródła).
+3. Naciśnij **Home** i wybierz **Auto Launcher** jako ekran główny
+   (albo Ustawienia → Aplikacje → Aplikacje domyślne → Ekran główny).
+
+Na boksach, które uruchamiają własny launcher na siłę (np. Ottocast), zobacz [docs/ottocast.md](docs/ottocast.md).
+
+## Home Assistant
+
+W panelu widżetów: **ołówek → niebieska ikonka domku**. Podajesz:
+
+- adres w domu (np. `http://192.168.1.10:8123`) i opcjonalnie zdalny (np. Nabu Casa),
+- **token długoterminowy** (HA → Profil → Bezpieczeństwo → Tokeny długoterminowe),
+- opcjonalnie webhooki — zapasowa droga bez tokenu.
+
+Długich adresów nie trzeba przepisywać — można je wysłać z komputera przez adb:
+
+```bash
+cp tools/ha.env.example ha.env   # uzupełnij wartości
+tools/ha-config.sh ha.env
+```
+
+Dane zostają tylko na urządzeniu (w kodzie nie ma żadnych adresów ani kluczy).
+Odbiornik konfiguracji przyjmuje dane wyłącznie z adb — inne aplikacje nie mogą podmienić adresu HA.
+
+> **Dlaczego nie zwykłe widżety aplikacji Home Assistant?** Na boksach z Allwinner (AWBMS,
+> `blockBroadcast: true`) system nie doręcza broadcastów aplikacjom spoza białej listy,
+> więc oficjalne widżety HA się nie odświeżają i nie reagują. Kafelki w launcherze rozmawiają
+> z HA bezpośrednio przez REST API.
 
 ## Budowanie
 
-Bez Gradle, wystarczy Android SDK (build-tools 36, platforma 37) i JDK z Android Studio:
+Bez Gradle — wystarczy Android SDK (build-tools 36, platforma 37) i JDK (np. z Android Studio):
 
 ```bash
-./build.sh
+./build.sh                  # → build/AutoLauncher.apk
 adb install -r build/AutoLauncher.apk
 ```
 
-Przy pierwszym buildzie skrypt tworzy `keys/launcher.jks` — testowy klucz podpisu
-(poza gitem).
+Przy pierwszym buildzie powstaje testowy klucz podpisu `keys/launcher.jks` (poza gitem).
 
-## Uwaga o widżetach Home Assistant
+Tryb demo do zrzutów ekranu (przykładowe kafelki, bez łączenia z HA):
 
-Na boksach z Allwinner AWBMS (`blockBroadcast: true`) oficjalne widżety aplikacji HA
-nie działają — system blokuje im broadcasty. Dlatego launcher ma własne kafelki HA.
+```bash
+adb shell am start -n pl.kakaki.autolauncher/.MainActivity --ez demo true
+```
+
+## Bezpieczeństwo w aucie
+
+Nie oglądaj filmów i nie obsługuj ekranu w trakcie jazdy — to niebezpieczne i w wielu
+krajach zabronione. Filmy tylko na postoju albo dla pasażera.
+
+## Licencja
+
+[MIT](LICENSE)

@@ -1,4 +1,4 @@
-package pl.ottocast.launcher;
+package pl.kakaki.autolauncher;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetHost;

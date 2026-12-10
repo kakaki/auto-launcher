@@ -1,4 +1,4 @@
-package pl.ottocast.launcher;
+package pl.kakaki.autolauncher;
 
 /** Motywy graficzne launchera: tło (gradient albo tapeta systemowa) i kolor akcentu. */
 final class Themes {

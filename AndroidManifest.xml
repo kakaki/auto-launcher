@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="pl.ottocast.launcher"
-    android:versionCode="30"
-    android:versionName="3.3">
+    package="pl.kakaki.autolauncher"
+    android:versionCode="31"
+    android:versionName="3.4">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="31" />
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- przyciski Home Assistant (webhook w sieci lokalnej) -->
+    <!-- Home Assistant: REST API i webhooki -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- nazwa sieci Wi-Fi (SSID) wymaga lokalizacji od Androida 10 -->
@@ -44,5 +44,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- konfiguracja HA przez adb; DUMP ma tylko powłoka adb i system, nie zwykłe aplikacje -->
+        <receiver
+            android:name=".ConfigReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="pl.kakaki.autolauncher.CONFIG" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
