@@ -45,6 +45,8 @@ case $cmd in
     [[ -f $apk ]] || { echo "brak $apk — uruchom najpierw ./build.sh" >&2; exit 1; }
     sh setprop persist.ly.app.install true   # firmware domyślnie blokuje instalację APK spoza sklepu
     a install -r "$apk"
+    # nazwa sieci Wi-Fi w statystykach wymaga od Androida 10 zgody na lokalizację
+    sh pm grant $PKG android.permission.ACCESS_FINE_LOCATION 2>/dev/null || true
     ;;
   home)
     echo "Firmware uruchamia własny launcher ($STOCK) jawnie przy starcie i na przycisk Home,"
