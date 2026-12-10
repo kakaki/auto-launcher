@@ -991,6 +991,115 @@ class HaPanel {
         return new String[]{icon, name};
     }
 
+    // ------------------------------------------------------------ stany, kalendarz, WebSocket
+
+    /** Stany kilku encji naraz; null, gdy żadna nie odpowiedziała (brak połączenia). */
+    void fetchStates(List<String> ids, java.util.function.Consumer<Map<String, JSONObject>> cb) {
+        if (demo) {
+            Map<String, JSONObject> m = new HashMap<>();
+            for (String id : ids) if (states.get(id) != null) m.put(id, states.get(id));
+            cb.accept(m);
+            return;
+        }
+        if (!configured()) {
+            cb.accept(null);
+            return;
+        }
+        new Thread(() -> {
+            Map<String, JSONObject> m = new HashMap<>();
+            boolean ok = false;
+            for (String id : ids) {
+                try {
+                    m.put(id, new JSONObject(request("GET", "/api/states/" + id, null)));
+                    ok = true;
+                } catch (SecurityException e) {
+                    break;
+                } catch (Exception ignored) {
+                }
+            }
+            Map<String, JSONObject> r = ok ? m : null;
+            ui.post(() -> cb.accept(r));
+        }).start();
+    }
+
+    /**
+     * Wydarzenia z kalendarzy HA na najbliższe dni, posortowane po początku. only = jedna encja
+     * albo null (wszystkie kalendarze). Każde wydarzenie dostaje pola _start, _end (ms), _allday, _cal.
+     * cb: lista albo null przy błędzie.
+     */
+    void calendarEvents(String only, int days, java.util.function.Consumer<List<JSONObject>> cb) {
+        if (!configured() || demo) {
+            cb.accept(null);
+            return;
+        }
+        new Thread(() -> {
+            List<JSONObject> out = new ArrayList<>();
+            try {
+                List<String[]> cals = new ArrayList<>();
+                if (only != null) cals.add(new String[]{only, only});
+                else {
+                    JSONArray a = new JSONArray(request("GET", "/api/calendars", null));
+                    for (int i = 0; i < a.length(); i++)
+                        cals.add(new String[]{a.getJSONObject(i).getString("entity_id"), a.getJSONObject(i).optString("name")});
+                }
+                java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+                java.time.OffsetDateTime now = java.time.OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+                String q = "?start=" + java.net.URLEncoder.encode(now.toString(), "UTF-8")
+                        + "&end=" + java.net.URLEncoder.encode(now.plusDays(days).toString(), "UTF-8");
+                long nowMs = System.currentTimeMillis();
+                for (String[] c : cals) {
+                    JSONArray ev = new JSONArray(request("GET", "/api/calendars/" + c[0] + q, null));
+                    for (int i = 0; i < ev.length(); i++) {
+                        JSONObject e = ev.getJSONObject(i);
+                        long[] st = when(e.optJSONObject("start"), zone), en = when(e.optJSONObject("end"), zone);
+                        if (st == null) continue;
+                        long end = en != null ? en[0] : st[0];
+                        if (end <= nowMs && end != st[0]) continue;
+                        e.put("_start", st[0]).put("_end", end).put("_allday", st[1] == 1).put("_cal", c[1]);
+                        out.add(e);
+                    }
+                }
+                out.sort((x, y) -> Long.compare(x.optLong("_start"), y.optLong("_start")));
+            } catch (Exception e) {
+                out = null;
+            }
+            List<JSONObject> r = out;
+            ui.post(() -> cb.accept(r));
+        }).start();
+    }
+
+    /** {czas w ms, 1 gdy cały dzień} z pola start/end wydarzenia. */
+    private static long[] when(JSONObject t, java.time.ZoneId zone) {
+        if (t == null) return null;
+        try {
+            if (t.has("dateTime"))
+                return new long[]{java.time.OffsetDateTime.parse(t.getString("dateTime")).toInstant().toEpochMilli(), 0};
+            if (t.has("date"))
+                return new long[]{java.time.LocalDate.parse(t.getString("date")).atStartOfDay(zone).toInstant().toEpochMilli(), 1};
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** Polecenie WebSocket API (synchronicznie — wywoływać poza wątkiem UI). */
+    Object ws(JSONObject msg) throws Exception {
+        if (!configured() || demo) throw new Exception(act.getString(R.string.ha_no_address));
+        String local = pref(KEY_LOCAL), remote = pref(KEY_REMOTE);
+        String[] bases = preferred == 0 ? new String[]{local, remote} : new String[]{remote, local};
+        Exception last = new Exception(act.getString(R.string.ha_no_address));
+        for (String base : bases) {
+            if (base.isEmpty()) continue;
+            try {
+                return HaSocket.call(base, token(), msg, base.equals(local) ? 2000 : 8000);
+            } catch (SecurityException e) {
+                throw e;
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+
     // ------------------------------------------------------------ Assist i prognoza
 
     /** Komenda do Assist (POST /api/conversation/process). cb: {odpowiedź, błąd} — jedno z nich null. */

@@ -91,6 +91,11 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private long lastHealthWarn;
     /** panel jazdy otwarty automatycznie po wyjeździe z domu */
     private boolean autoDriveOn;
+    /** wiersz pod pogodą: stan domu i najbliższe wydarzenie z kalendarza */
+    private LinearLayout infoRow;
+    private TextView homeText, calText;
+    private List<org.json.JSONObject> calEvents;
+    private boolean leaveChecked;
     private RecentsPanel recents;
     /** widoczny panel: 0 = aplikacje, 1 = widżety, 2 = jazda, 3 = ostatnie aplikacje */
     private int panel;
@@ -146,6 +151,12 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 recreate();
                 return;
             }
+            if (ticks % 120 == 0) updateCalendar();
+            if (ticks % 12 == 0) {
+                updateHome(false); // co minutę
+                updateSun();
+            }
+            if (ticks % 60 == 7) cloudBackup(false, null); // co 5 minut: zapis do HA, jeśli coś się zmieniło
             if (ticks++ % 120 == 0) updateWeather(); // co 10 minut
             checkSaver();
             if (ticks % 60 == 3) autoUpdateCheck(); // co 5 minut sprawdza, czy minęło 12 h
@@ -334,6 +345,10 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         time.setIncludeFontPadding(false);
         time.setOnClickListener(v -> new QuickControls(this).show()); // głośność i jasność
+        time.setOnLongClickListener(v -> {
+            profilesDialog(); // szybka zmiana profilu
+            return true;
+        });
         left.addView(time);
 
         TextClock date = new TextClock(this);
@@ -355,6 +370,27 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wl.topMargin = dp(4);
         left.addView(weatherText, wl);
+        infoRow = new LinearLayout(this);
+        infoRow.setGravity(Gravity.CENTER_VERTICAL);
+        infoRow.setVisibility(View.GONE);
+        homeText = new TextView(this);
+        homeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        homeText.setSingleLine(true);
+        homeText.setVisibility(View.GONE);
+        homeText.setPadding(0, 0, dp(12), 0);
+        homeText.setOnClickListener(v -> homeDialog());
+        infoRow.addView(homeText);
+        calText = new TextView(this);
+        calText.setTextColor(0xCCFFFFFF);
+        calText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        calText.setSingleLine(true);
+        calText.setEllipsize(TextUtils.TruncateAt.END);
+        calText.setVisibility(View.GONE);
+        calText.setOnClickListener(v -> calendarDialog());
+        infoRow.addView(calText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        il.topMargin = dp(2);
+        left.addView(infoRow, il);
 
         Drawable playIcon = null;
         try {
@@ -404,6 +440,12 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         slp.topMargin = dp(10);
         statsView = statsTile();
         statsView.setOnClickListener(v -> new QuickControls(this).show());
+        statsView.setOnLongClickListener(v -> { // szczegóły zużycia danych w tym miesiącu
+            long away = prefs.getLong("data_away", 0), home = prefs.getLong("data_home", 0);
+            Toast.makeText(this, prefs.getString("arrive_ssid", "").isEmpty() ? getString(R.string.data_total, bytes(away + home))
+                    : getString(R.string.data_away, bytes(away), bytes(home)), Toast.LENGTH_LONG).show();
+            return true;
+        });
         left.addView(statsView, slp);
 
         // --- prawy panel: nagłówek + siatka aplikacji
@@ -627,17 +669,20 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             android.net.wifi.WifiInfo wi = wm.isWifiEnabled() ? wm.getConnectionInfo() : null;
             if (wi == null || wi.getNetworkId() == -1) {
-                wifiText.setText(getString(R.string.wifi_off));
+                wifiText.setText(getString(R.string.wifi_off) + trackData(null));
                 checkArrival(null);
             } else {
                 String ssid = wi.getSSID();
                 // nazwa nieczytelna (np. bez lokalizacji) — brak wiedzy, stan bramy się nie zmienia
                 if (ssid != null && !ssid.contains("unknown")) checkArrival(ssid.replace("\"", ""));
+                String data = trackData(ssid != null && !ssid.contains("unknown") ? ssid.replace("\"", "") : null);
                 if (ssid == null || ssid.contains("unknown")) ssid = getString(R.string.wifi_connected);
                 ssid = HaPanel.demo ? getString(R.string.wifi_demo) : ssid.replace("\"", "");
                 int lvl = WifiManager.calculateSignalLevel(wi.getRssi(), 5); // 0..4
                 String bars = "▂▄▆█".substring(0, Math.max(1, lvl));
-                wifiText.setText(getString(R.string.wifi_fmt, ssid, bars, wi.getRssi()));
+                // zamiast siły sygnału w dBm: dane zużyte w tym miesiącu poza domem
+                wifiText.setText(data.isEmpty() ? getString(R.string.wifi_fmt, ssid, bars, wi.getRssi())
+                        : "Wi-Fi " + ssid + " " + bars + data);
             }
         } catch (Exception e) {
             wifiText.setText(getString(R.string.wifi_unknown));
@@ -1533,20 +1578,25 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         box.setPadding(dp(8), dp(4), dp(8), dp(4));
         android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
         Runnable[] actions = {
-                this::showThemes, this::nightDialog, this::saverDialog, this::weatherDialog, this::arrivalDialog,
+                this::profilesDialog, this::showThemes, this::nightDialog, this::saverDialog, this::weatherDialog,
+                this::calendarPickDialog, this::homeWatchDialog, this::arrivalDialog,
                 this::autoDriveDialog, this::startupDialog, this::notifDialog, () -> widgets.ha.openSettings(),
-                this::backupDialog, this::updateDialog};
+                this::backupDialog, this::cloudDialog, this::updateDialog};
         String[][] rows = {
+                {getString(R.string.profiles), profileLabel(prefs.getString("profile_current", ""))},
                 {getString(R.string.appearance), getString(Themes.get(prefs.getInt("theme", 0)).name)},
                 {getString(R.string.night_mode), nightSummary()},
                 {getString(R.string.saver), saverSummary()},
                 {getString(R.string.weather), weatherSummary()},
+                {getString(R.string.calendar), calendarSummary()},
+                {getString(R.string.home_status), watchList().isEmpty() ? getString(R.string.disabled) : getString(R.string.home_n, watchList().size())},
                 {getString(R.string.arrival), arrivalSummary()},
                 {getString(R.string.auto_drive), getString(prefs.getBoolean("auto_drive", false) ? R.string.access_on : R.string.disabled)},
                 {getString(R.string.startup), startupSummary()},
                 {getString(R.string.media_notif), getString(NotifService.enabled(this) ? R.string.access_on : R.string.access_off)},
                 {getString(R.string.ha_connection), getString(widgets.ha.configured() ? R.string.access_on : R.string.ha_connection_set)},
                 {getString(R.string.backup), getString(R.string.export) + " / " + getString(R.string.import_)},
+                {getString(R.string.cloud_backup), cloudSummary()},
                 {getString(R.string.updates), getString(R.string.version_fmt, Updater.currentVersion(this))},
         };
         for (int i = 0; i < rows.length; i++) {
@@ -1583,6 +1633,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     private boolean isNight() {
         int mode = prefs.getInt("night_mode", 0);
         if (mode == 2) return true;
+        if (mode == 3) return prefs.getBoolean("sun_down", false); // po zachodzie słońca (sun.sun z HA)
         if (mode != 1) return false;
         int from = prefs.getInt("night_from", 20), to = prefs.getInt("night_to", 6);
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
@@ -1601,6 +1652,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
 
     private String nightSummary() {
         int mode = prefs.getInt("night_mode", 0);
+        if (mode == 3) return getString(R.string.night_sun);
         return mode == 2 ? getString(R.string.night_always) : mode == 1
                 ? getString(R.string.night_auto, prefs.getInt("night_from", 20), prefs.getInt("night_to", 6))
                 : getString(R.string.disabled);
@@ -1615,7 +1667,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         info.setTextColor(0xCCFFFFFF);
         box.addView(info);
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
-        String[] opts = {getString(R.string.disabled), getString(R.string.night_auto_short), getString(R.string.night_always)};
+        String[] opts = {getString(R.string.disabled), getString(R.string.night_auto_short), getString(R.string.night_always), getString(R.string.night_sun)};
         for (int i = 0; i < opts.length; i++) {
             android.widget.RadioButton rb = new android.widget.RadioButton(this);
             rb.setText(opts[i]);
@@ -1807,7 +1859,8 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         if (home.isEmpty()) return;
         boolean gate = !ent.isEmpty() && widgets.ha.configured();
         boolean autoDrive = prefs.getBoolean("auto_drive", false);
-        if (!gate && !autoDrive) return;
+        boolean watch = !watchList().isEmpty();
+        if (!gate && !autoDrive && !watch) return;
         // Stan zapisany w ustawieniach, więc restart launchera (instalacja, brak pamięci) go nie gubi.
         // arrive_away = od kiedy jesteśmy poza domową siecią (0 = w domu).
         long now = System.currentTimeMillis();
@@ -1818,6 +1871,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 // krótkie zaniki Wi-Fi to nie powrót do domu
                 if (gate && now - away >= ARRIVE_AWAY_MIN) showArrival(ent);
             }
+            leaveChecked = false;
             if (autoDriveOn) { // w domu: z powrotem lista aplikacji
                 autoDriveOn = false;
                 if (panel == 2) setPanel(0);
@@ -1826,6 +1880,11 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
             if (away == 0) prefs.edit().putLong("arrive_away", now).apply();
             if (arrivalBanner != null) hideBanner(arrivalBanner);
             // poza domem przez minutę: panel jazdy (raz — potem użytkownik może go zamknąć)
+            // półtorej minuty po wyjeździe: czy w domu nic nie zostało otwarte / włączone
+            if (watch && !leaveChecked && away > 0 && now - away >= 90_000) {
+                leaveChecked = true;
+                updateHome(true);
+            }
             if (autoDrive && !autoDriveOn && away > 0 && now - away >= 60_000 && panel == 0 && !editMode) {
                 autoDriveOn = true;
                 setPanel(2);
@@ -2145,6 +2204,523 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                 })
                 .setNegativeButton(R.string.close, (d, w) -> prefs.edit().putBoolean("update_check", auto.isChecked()).apply())
                 .show();
+    }
+
+    // ---------------------------------------------------------------- noc po zachodzie słońca
+
+    private void updateSun() {
+        if (prefs.getInt("night_mode", 0) != 3) return;
+        widgets.ha.fetchState("sun.sun", st -> {
+            if (st == null) return; // brak połączenia — zostaje ostatni znany stan
+            boolean down = "below_horizon".equals(st.optString("state"));
+            if (down != prefs.getBoolean("sun_down", false)) prefs.edit().putBoolean("sun_down", down).apply();
+        });
+    }
+
+    // ---------------------------------------------------------------- kalendarz
+
+    private String calendarSummary() {
+        String c = prefs.getString("calendar", "");
+        return c.equals("off") ? getString(R.string.disabled) : c.isEmpty() ? getString(R.string.calendar_all) : widgets.ha.labelOf(c);
+    }
+
+    private void updateCalendar() {
+        String c = prefs.getString("calendar", "");
+        if (c.equals("off") || !widgets.ha.configured()) {
+            calEvents = null;
+            calText.setVisibility(View.GONE);
+            updateInfoRow();
+            return;
+        }
+        widgets.ha.calendarEvents(c.isEmpty() ? null : c, 7, list -> {
+            if (list == null) return; // brak połączenia — zostaje poprzedni stan
+            calEvents = list;
+            if (list.isEmpty()) calText.setVisibility(View.GONE);
+            else {
+                org.json.JSONObject e = list.get(0);
+                calText.setText("📅 " + eventWhen(e, false) + "  " + e.optString("summary"));
+                calText.setVisibility(View.VISIBLE);
+            }
+            updateInfoRow();
+        });
+    }
+
+    /** „14:30”, „jutro”, „pt. 9:00”, „teraz”. */
+    private String eventWhen(org.json.JSONObject e, boolean full) {
+        java.time.ZoneId z = java.time.ZoneId.systemDefault();
+        long st = e.optLong("_start"), now = System.currentTimeMillis();
+        boolean allDay = e.optBoolean("_allday");
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(st).atZone(z);
+        java.time.LocalDate today = java.time.LocalDate.now(z);
+        long days = java.time.temporal.ChronoUnit.DAYS.between(today, t.toLocalDate());
+        String time = String.format(java.util.Locale.ROOT, "%d:%02d", t.getHour(), t.getMinute());
+        if (st <= now && !allDay) return getString(R.string.now_);
+        String day = days <= 0 ? getString(R.string.today) : days == 1 ? getString(R.string.tomorrow)
+                : t.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault());
+        if (allDay) return day;
+        return days <= 0 && !full ? time : day + " " + time;
+    }
+
+    private void calendarDialog() {
+        if (calEvents == null || calEvents.isEmpty()) {
+            calendarPickDialog();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(4), dp(24), 0);
+        for (org.json.JSONObject e : calEvents) {
+            LinearLayout r = new LinearLayout(this);
+            r.setPadding(0, dp(6), 0, dp(6));
+            TextView w = new TextView(this);
+            w.setText(eventWhen(e, true));
+            w.setTextColor(0xB3FFFFFF);
+            w.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            r.addView(w, new LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView t = new TextView(this);
+            String cal = e.optString("_cal");
+            t.setText(e.optString("summary") + (cal.isEmpty() ? "" : "   ·  " + cal));
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            box.addView(r);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        dialog().setTitle(R.string.calendar).setView(sv)
+                .setNeutralButton(R.string.calendar_choose, (d, w) -> calendarPickDialog())
+                .setNegativeButton(R.string.close, null).show();
+    }
+
+    private void calendarPickDialog() {
+        if (!widgets.ha.configured()) {
+            Toast.makeText(this, R.string.weather_need_ha, Toast.LENGTH_LONG).show();
+            return;
+        }
+        widgets.ha.fetchEntities(new String[]{"calendar"}, false, l -> {
+            List<String> labels = new ArrayList<>(), ids = new ArrayList<>();
+            labels.add(getString(R.string.calendar_all));
+            ids.add("");
+            labels.add(getString(R.string.disabled));
+            ids.add("off");
+            for (String[] c : l) {
+                labels.add(c[1]);
+                ids.add(c[0]);
+            }
+            int sel = Math.max(0, ids.indexOf(prefs.getString("calendar", "")));
+            dialog().setTitle(R.string.calendar)
+                    .setSingleChoiceItems(labels.toArray(new String[0]), sel, (d, w) -> {
+                        prefs.edit().putString("calendar", ids.get(w)).apply();
+                        d.dismiss();
+                        updateCalendar();
+                    })
+                    .setNegativeButton(R.string.cancel, null).show();
+        });
+    }
+
+    private void updateInfoRow() {
+        infoRow.setVisibility(homeText.getVisibility() == View.VISIBLE || calText.getVisibility() == View.VISIBLE
+                ? View.VISIBLE : View.GONE);
+    }
+
+    // ---------------------------------------------------------------- stan domu
+
+    private List<String> watchList() {
+        List<String> l = new ArrayList<>();
+        for (String s : prefs.getString("home_watch", "").split(",")) if (!s.trim().isEmpty()) l.add(s.trim());
+        return l;
+    }
+
+    /** Czy stan encji oznacza „coś otwarte / włączone / niezabezpieczone”. */
+    static boolean homeProblem(String id, String st) {
+        String d = id.substring(0, Math.max(0, id.indexOf('.')));
+        switch (d) {
+            case "binary_sensor": case "light": case "switch": case "input_boolean": case "fan":
+                return st.equals("on");
+            case "cover":
+                return st.equals("open") || st.equals("opening");
+            case "lock":
+                return st.equals("unlocked") || st.equals("open") || st.equals("opening") || st.equals("jammed");
+            case "alarm_control_panel":
+                return st.equals("disarmed");
+            default:
+                return false;
+        }
+    }
+
+    private static String nameOf(String id, org.json.JSONObject st) {
+        org.json.JSONObject at = st != null ? st.optJSONObject("attributes") : null;
+        return at != null ? at.optString("friendly_name", id) : id;
+    }
+
+    private java.util.Map<String, org.json.JSONObject> homeStates;
+
+    private void updateHome(boolean leaving) {
+        List<String> ids = watchList();
+        if (ids.isEmpty() || !widgets.ha.configured()) {
+            homeText.setVisibility(View.GONE);
+            updateInfoRow();
+            return;
+        }
+        widgets.ha.fetchStates(ids, map -> {
+            if (map == null) return;
+            homeStates = map;
+            List<String> bad = new ArrayList<>();
+            for (String id : ids) {
+                org.json.JSONObject st = map.get(id);
+                if (st != null && homeProblem(id, st.optString("state"))) bad.add(nameOf(id, st));
+            }
+            homeText.setText(bad.isEmpty() ? "🏠 ✓" : bad.size() == 1 ? "⚠ " + bad.get(0) : "⚠ " + getString(R.string.home_open_n, bad.size()));
+            homeText.setTextColor(bad.isEmpty() ? 0xFF81C784 : 0xFFFFB74D);
+            homeText.setVisibility(View.VISIBLE);
+            updateInfoRow();
+            if (leaving && !bad.isEmpty())
+                showBanner(R.drawable.ic_warning, getString(R.string.home_left_open), TextUtils.join(", ", bad), 180_000,
+                        getString(R.string.home_show), this::homeDialog);
+        });
+    }
+
+    private void homeDialog() {
+        List<String> ids = watchList();
+        if (ids.isEmpty()) {
+            homeWatchDialog();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(4), dp(24), 0);
+        for (String id : ids) {
+            org.json.JSONObject st = homeStates != null ? homeStates.get(id) : null;
+            String state = st != null ? st.optString("state") : "?";
+            boolean bad = st != null && homeProblem(id, state);
+            TextView t = new TextView(this);
+            t.setText((bad ? "⚠  " : "✓  ") + nameOf(id, st) + "   ·  " + stateLabel(state));
+            t.setTextColor(bad ? 0xFFFFB74D : st == null ? 0x99FFFFFF : 0xFFC8E6C9);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            t.setPadding(0, dp(6), 0, dp(6));
+            box.addView(t);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        dialog().setTitle(R.string.home_status).setView(sv)
+                .setNeutralButton(R.string.home_choose, (d, w) -> homeWatchDialog())
+                .setNegativeButton(R.string.close, null).show();
+        updateHome(false);
+    }
+
+    private String stateLabel(String s) {
+        switch (s) {
+            case "on": return getString(R.string.st_on);
+            case "off": return getString(R.string.st_off);
+            case "open": case "opening": return getString(R.string.hs_open);
+            case "closed": case "closing": return getString(R.string.hs_closed);
+            case "locked": return getString(R.string.st_locked);
+            case "unlocked": return getString(R.string.st_unlocked);
+            case "disarmed": return getString(R.string.st_disarmed);
+            case "unavailable": case "unknown": case "?": return getString(R.string.st_unavailable);
+            default: return s.startsWith("armed") ? getString(R.string.st_armed) : s;
+        }
+    }
+
+    private void homeWatchDialog() {
+        if (!widgets.ha.configured()) {
+            Toast.makeText(this, R.string.weather_need_ha, Toast.LENGTH_LONG).show();
+            return;
+        }
+        widgets.ha.fetchEntities(new String[]{"binary_sensor", "cover", "lock", "alarm_control_panel", "light", "switch", "input_boolean"}, false, l -> {
+            java.util.Set<String> sel = new java.util.LinkedHashSet<>(watchList());
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(20), dp(4), dp(20), 0);
+            TextView info = new TextView(this);
+            info.setText(R.string.home_info);
+            info.setTextColor(0xCCFFFFFF);
+            box.addView(info);
+            android.widget.EditText search = new android.widget.EditText(this);
+            search.setHint(R.string.search);
+            search.setSingleLine(true);
+            box.addView(search);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            List<android.widget.CheckBox> boxes = new ArrayList<>();
+            // zaznaczone na górze
+            List<String[]> items = new ArrayList<>(l);
+            items.sort((a, b) -> Boolean.compare(!sel.contains(a[0]), !sel.contains(b[0])));
+            for (String[] it : items) {
+                android.widget.CheckBox cb = new android.widget.CheckBox(this);
+                cb.setText(it[1] + "\n" + it[0]);
+                cb.setTag(it[0]);
+                cb.setChecked(sel.contains(it[0]));
+                cb.setOnCheckedChangeListener((v, on) -> {
+                    if (on) sel.add(it[0]);
+                    else sel.remove(it[0]);
+                });
+                boxes.add(cb);
+                list.addView(cb);
+            }
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence q, int a, int b, int c) {}
+                public void onTextChanged(CharSequence q, int a, int b, int c) {}
+                public void afterTextChanged(android.text.Editable q) {
+                    String f = q.toString().toLowerCase(java.util.Locale.ROOT);
+                    for (android.widget.CheckBox cb : boxes)
+                        cb.setVisibility(cb.getText().toString().toLowerCase(java.util.Locale.ROOT).contains(f) ? View.VISIBLE : View.GONE);
+                }
+            });
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(list);
+            box.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
+            dialog().setTitle(R.string.home_status).setView(box)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        prefs.edit().putString("home_watch", TextUtils.join(",", sel)).apply();
+                        updateHome(false);
+                    })
+                    .setNegativeButton(R.string.cancel, null).show();
+        });
+    }
+
+    // ---------------------------------------------------------------- zużycie danych
+
+    /** Liczy dane w tym miesiącu (poza domem / w domu); zwraca dopisek do linii Wi-Fi albo "". */
+    private String trackData(String ssid) {
+        long tot = android.net.TrafficStats.getTotalRxBytes() + android.net.TrafficStats.getTotalTxBytes();
+        if (tot < 0) return "";
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int month = c.get(java.util.Calendar.YEAR) * 100 + c.get(java.util.Calendar.MONTH) + 1;
+        long away = prefs.getLong("data_away", 0), home = prefs.getLong("data_home", 0);
+        if (prefs.getInt("data_month", 0) != month) away = home = 0;
+        long last = prefs.getLong("data_last", -1);
+        long delta = last < 0 ? 0 : tot >= last ? tot - last : tot; // licznik zeruje się po restarcie
+        String homeSsid = prefs.getString("arrive_ssid", "");
+        boolean atHome = !homeSsid.isEmpty() && homeSsid.equals(ssid);
+        if (atHome) home += delta;
+        else away += delta;
+        prefs.edit().putInt("data_month", month).putLong("data_last", tot)
+                .putLong("data_away", away).putLong("data_home", home).apply();
+        return "   ↕ " + bytes(homeSsid.isEmpty() ? away + home : away);
+    }
+
+    private static String bytes(long b) {
+        if (b < 1024L * 1024 * 1024) return (b / (1024 * 1024)) + " MB";
+        return String.format(java.util.Locale.getDefault(), "%.1f GB", b / (1024.0 * 1024 * 1024));
+    }
+
+    // ---------------------------------------------------------------- kopia w Home Assistant
+
+    private static final String CLOUD_KEY = "auto_launcher_backup";
+    private boolean cloudBusy;
+
+    private String cloudSummary() {
+        long t = prefs.getLong("cloud_last", 0);
+        if (!prefs.getBoolean("cloud_auto", true) && t == 0) return getString(R.string.disabled);
+        return t == 0 ? getString(R.string.cloud_never)
+                : getString(R.string.cloud_saved, android.text.format.DateFormat.getDateFormat(this).format(new java.util.Date(t))
+                + " " + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(t)));
+    }
+
+    /** Zapisuje ustawienia (bez połączenia z HA) w danych użytkownika HA. manual = zawsze, inaczej tylko po zmianie. */
+    private void cloudBackup(boolean manual, Runnable done) {
+        if (HaPanel.demo || cloudBusy || !widgets.ha.configured()) return;
+        if (!manual && !prefs.getBoolean("cloud_auto", true)) return;
+        String json;
+        try {
+            json = Backup.export(prefs, Backup::connectionKey);
+        } catch (Exception e) {
+            return;
+        }
+        int hash = json.hashCode();
+        if (!manual && hash == prefs.getInt("cloud_hash", 0)) return;
+        cloudBusy = true;
+        String ver = Updater.currentVersion(this);
+        new Thread(() -> {
+            String err = null;
+            try {
+                org.json.JSONObject v = new org.json.JSONObject().put("saved", System.currentTimeMillis())
+                        .put("device", android.os.Build.MODEL).put("version", ver).put("data", json);
+                widgets.ha.ws(new org.json.JSONObject().put("type", "frontend/set_user_data").put("key", CLOUD_KEY).put("value", v));
+            } catch (Exception e) {
+                err = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            String er = err;
+            ui.post(() -> {
+                cloudBusy = false;
+                if (er == null) prefs.edit().putInt("cloud_hash", hash).putLong("cloud_last", System.currentTimeMillis()).apply();
+                if (manual) Toast.makeText(this, er == null ? getString(R.string.cloud_done) : getString(R.string.cloud_error, er), Toast.LENGTH_LONG).show();
+                if (done != null) done.run();
+            });
+        }).start();
+    }
+
+    private void cloudDialog() {
+        if (!widgets.ha.configured()) {
+            Toast.makeText(this, R.string.weather_need_ha, Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView info = new TextView(this);
+        info.setText(getString(R.string.cloud_info) + "\n\n" + cloudSummary());
+        info.setTextColor(0xCCFFFFFF);
+        box.addView(info);
+        android.widget.CheckBox auto = new android.widget.CheckBox(this);
+        auto.setText(R.string.cloud_auto);
+        auto.setChecked(prefs.getBoolean("cloud_auto", true));
+        box.addView(auto);
+        dialog().setTitle(R.string.cloud_backup).setView(box)
+                .setPositiveButton(R.string.cloud_save_now, (d, w) -> {
+                    prefs.edit().putBoolean("cloud_auto", auto.isChecked()).apply();
+                    cloudBackup(true, null);
+                })
+                .setNeutralButton(R.string.cloud_restore, (d, w) -> {
+                    prefs.edit().putBoolean("cloud_auto", auto.isChecked()).apply();
+                    cloudRestore();
+                })
+                .setNegativeButton(R.string.close, (d, w) -> prefs.edit().putBoolean("cloud_auto", auto.isChecked()).apply())
+                .show();
+    }
+
+    private void cloudRestore() {
+        new Thread(() -> {
+            org.json.JSONObject v = null;
+            String err = null;
+            try {
+                Object r = widgets.ha.ws(new org.json.JSONObject().put("type", "frontend/get_user_data").put("key", CLOUD_KEY));
+                if (r instanceof org.json.JSONObject) v = ((org.json.JSONObject) r).optJSONObject("value");
+            } catch (Exception e) {
+                err = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            org.json.JSONObject val = v;
+            String er = err;
+            ui.post(() -> {
+                if (er != null) {
+                    Toast.makeText(this, getString(R.string.cloud_error, er), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (val == null || !val.has("data")) {
+                    Toast.makeText(this, R.string.cloud_none, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                java.util.Date when = new java.util.Date(val.optLong("saved"));
+                String desc = android.text.format.DateFormat.getDateFormat(this).format(when) + " "
+                        + android.text.format.DateFormat.getTimeFormat(this).format(when)
+                        + " · " + val.optString("device") + " · " + val.optString("version");
+                dialog().setTitle(R.string.cloud_restore)
+                        .setMessage(getString(R.string.cloud_restore_ask, desc))
+                        .setPositiveButton(R.string.cloud_restore, (d, w) -> {
+                            try {
+                                Backup.restore(prefs, val.getString("data"), Backup::connectionKey);
+                                prefs.edit().putInt("cloud_hash", 0).apply();
+                                recreate();
+                            } catch (Exception e) {
+                                Toast.makeText(this, getString(R.string.cloud_error, String.valueOf(e.getMessage())), Toast.LENGTH_LONG).show();
+                            }
+                        })
+                        .setNegativeButton(R.string.cancel, null).show();
+            });
+        }).start();
+    }
+
+    // ---------------------------------------------------------------- profile
+
+    /** Klucze, które nie należą do profilu: połączenie z HA, same profile i kopia w HA. */
+    private static boolean notInProfile(String k) {
+        return Backup.connectionKey(k) || k.equals("profiles") || k.equals("profile_current") || k.equals("cloud_auto");
+    }
+
+    private org.json.JSONObject profiles() {
+        try {
+            return new org.json.JSONObject(prefs.getString("profiles", "{}"));
+        } catch (Exception e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    private String profileLabel(String key) {
+        return key.isEmpty() ? getString(R.string.profile_default) : key;
+    }
+
+    private void profilesDialog() {
+        org.json.JSONObject ps = profiles();
+        String cur = prefs.getString("profile_current", "");
+        List<String> keys = new ArrayList<>();
+        keys.add("");
+        for (java.util.Iterator<String> it = ps.keys(); it.hasNext(); ) {
+            String k = it.next();
+            if (!k.isEmpty()) keys.add(k);
+        }
+        if (!cur.isEmpty() && !keys.contains(cur)) keys.add(cur);
+        String[] labels = new String[keys.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = profileLabel(keys.get(i));
+        android.app.AlertDialog.Builder b = dialog().setTitle(R.string.profiles)
+                .setSingleChoiceItems(labels, keys.indexOf(cur), (d, w) -> {
+                    d.dismiss();
+                    if (!keys.get(w).equals(cur)) switchProfile(keys.get(w));
+                })
+                .setPositiveButton(R.string.profile_new, (d, w) -> newProfileDialog())
+                .setNegativeButton(R.string.cancel, null);
+        if (!cur.isEmpty()) b.setNeutralButton(R.string.profile_delete, (d, w) ->
+                dialog().setTitle(R.string.profile_delete)
+                        .setMessage(getString(R.string.profile_delete_ask, cur))
+                        .setPositiveButton(R.string.profile_delete, (d2, w2) -> deleteProfile(cur))
+                        .setNegativeButton(R.string.cancel, null).show());
+        b.show();
+    }
+
+    private void newProfileDialog() {
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setSingleLine(true);
+        name.setHint(R.string.profile_name);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView info = new TextView(this);
+        dialog().setTitle(R.string.profile_new).setMessage(R.string.profile_new_info).setView(box)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    org.json.JSONObject ps = profiles();
+                    if (n.isEmpty() || ps.has(n) || n.equals(getString(R.string.profile_default))) {
+                        Toast.makeText(this, R.string.profile_name_taken, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    try {
+                        String snap = Backup.export(prefs, MainActivity::notInProfile);
+                        ps.put(prefs.getString("profile_current", ""), snap).put(n, snap);
+                        prefs.edit().putString("profiles", ps.toString()).putString("profile_current", n).apply();
+                        Toast.makeText(this, getString(R.string.profile_active, n), Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null).show();
+    }
+
+    /** Zapamiętuje bieżący układ w jego profilu i wczytuje wybrany. */
+    private void switchProfile(String target) {
+        try {
+            org.json.JSONObject ps = profiles();
+            ps.put(prefs.getString("profile_current", ""), Backup.export(prefs, MainActivity::notInProfile));
+            String data = ps.optString(target, "");
+            if (!data.isEmpty()) Backup.restore(prefs, data, MainActivity::notInProfile);
+            prefs.edit().putString("profiles", ps.toString()).putString("profile_current", target).commit();
+            Toast.makeText(this, getString(R.string.profile_active, profileLabel(target)), Toast.LENGTH_SHORT).show();
+            recreate();
+        } catch (Exception e) {
+            Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void deleteProfile(String name) {
+        try {
+            org.json.JSONObject ps = profiles();
+            ps.remove(name);
+            String data = ps.optString("", "");
+            if (!data.isEmpty()) Backup.restore(prefs, data, MainActivity::notInProfile);
+            prefs.edit().putString("profiles", ps.toString()).putString("profile_current", "").commit();
+            recreate();
+        } catch (Exception e) {
+            Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---------------------------------------------------------------- głos (Assist)

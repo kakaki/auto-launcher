@@ -78,6 +78,14 @@ Launcher3 gehört. Erfordert Zugriff auf Nutzungsdaten (Android-Einstellung oder
 - **Warnungen** — Banner bei CPU über 85 °C oder weniger als 300 MB freiem Speicher, mit Abkürzung zum Schließen von Apps.
 - **Aktualisierungen** — prüft alle 12 Std. die GitHub-Releases (abschaltbar) und installiert eine neue Version in der App;
   Android fragt jedes Mal nach Bestätigung.
+- **Profile** — z. B. *Standard* und *Reise*, jedes mit eigenen Apps, Kacheln, Design und Einstellungen; Wechsel in den Einstellungen oder durch Halten der Uhr.
+- **Kalender** — der nächste Termin aus den Home-Assistant-Kalendern neben dem Wetter; Antippen zeigt die ganze Woche.
+- **Hausstatus** — Türen, Fenster, Tor, Schlösser, Alarm oder Lichter wählen: 🏠 ✓, wenn alles zu und aus ist,
+  und eine Warnung 1,5 Min. nach Verlassen des WLANs zu Hause, wenn noch etwas offen ist.
+- **Nachtmodus nach Sonnenuntergang** — folgt `sun.sun` aus Home Assistant statt festen Uhrzeiten.
+- **Datenverbrauch** — Megabytes, die diesen Monat unterwegs (Hotspot) verbraucht wurden, in der WLAN-Zeile; Statuskachel halten für Details.
+- **Sicherung in Home Assistant** — Einstellungen werden automatisch in den HA-Benutzerdaten gespeichert (ohne HA-Adresse und Token)
+  und nach einem Geräte-Reset mit einem Tippen wiederhergestellt.
 
 **Sprachen** — Deutsch, Englisch, Polnisch (nach Systemsprache).
 

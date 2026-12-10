@@ -81,6 +81,14 @@ Launcher3. Needs usage access (Android setting, or
 - **Warnings** — banner when the CPU is above 85 °C or free memory drops below 300 MB, with a shortcut to close apps.
 - **Updates** — checks GitHub releases every 12 h (can be turned off) and installs a new version in the app;
   Android asks for confirmation every time.
+- **Profiles** — e.g. *Default* and *Trip*, each with its own apps, tiles, theme and settings; switch in settings or by holding the clock.
+- **Calendar** — the next event from Home Assistant calendars next to the weather; tap for the whole week.
+- **Home status** — choose doors, windows, gate, locks, alarm or lights: 🏠 ✓ when everything is closed and off,
+  and a warning 1.5 min after leaving home Wi-Fi if something is still open.
+- **Night mode after sunset** — follows `sun.sun` from Home Assistant instead of fixed hours.
+- **Data usage** — megabytes used this month away from home (hotspot) in the Wi-Fi line; hold the stats tile for details.
+- **Backup in Home Assistant** — settings are saved automatically in your HA user data (without the HA address and token)
+  and restored with one tap after a device reset.
 
 **Languages** — English, Polish, German (follows the system language).
 

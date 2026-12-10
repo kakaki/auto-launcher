@@ -80,6 +80,14 @@ bo należy do wyłączonego Launcher3. Wymaga dostępu do danych o użyciu (usta
 - **Ostrzeżenia** — baner, gdy CPU przekroczy 85 °C albo wolnej pamięci jest mniej niż 300 MB, ze skrótem do zamykania aplikacji.
 - **Aktualizacje** — co 12 godz. sprawdza wydania na GitHubie (można wyłączyć) i instaluje nową wersję w aplikacji;
   Android za każdym razem prosi o potwierdzenie.
+- **Profile** — np. *Domyślny* i *Trasa*, każdy z własnymi aplikacjami, kafelkami, motywem i ustawieniami; przełączasz w ustawieniach albo przytrzymując zegar.
+- **Kalendarz** — najbliższe wydarzenie z kalendarzy Home Assistant obok pogody; dotknięcie pokazuje cały tydzień.
+- **Stan domu** — wybierz drzwi, okna, bramę, zamki, alarm albo światła: 🏠 ✓, gdy wszystko zamknięte i wyłączone,
+  a półtorej minuty po zniknięciu domowego Wi-Fi ostrzeżenie, jeśli coś zostało otwarte.
+- **Tryb nocny po zachodzie słońca** — według `sun.sun` z Home Assistant zamiast stałych godzin.
+- **Zużycie danych** — megabajty zużyte w tym miesiącu poza domem (hotspot) w linii Wi-Fi; przytrzymaj kafelek statystyk, by zobaczyć szczegóły.
+- **Kopia w Home Assistant** — ustawienia zapisują się same w danych Twojego użytkownika HA (bez adresu i tokenu HA)
+  i wracają jednym dotknięciem po resecie urządzenia.
 
 **Języki** — polski, angielski, niemiecki (wg języka systemu).
 
