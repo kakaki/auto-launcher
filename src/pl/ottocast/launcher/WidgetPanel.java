@@ -73,6 +73,7 @@ class WidgetPanel {
         view.addView(row, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ha = new HaPanel(act, prefs, this::rebuild);
+        setupDrag();
         rebuild();
     }
 
@@ -138,14 +139,56 @@ class WidgetPanel {
         return out;
     }
 
-    private void move(String key, int dir) {
+    private String dragKey;
+
+    /** Przenosi element na miejsce innego (przeciąganie w trybie edycji). */
+    private void moveTo(String key, String target) {
         List<String> o = order();
-        int i = o.indexOf(key), j = i + dir;
-        if (i < 0 || j < 0 || j >= o.size()) return;
-        o.set(i, o.get(j));
-        o.set(j, key);
+        int j = o.indexOf(target);
+        if (!o.remove(key) || j < 0) return;
+        o.add(j, key);
         prefs.edit().putString("order", TextUtils.join("|", o)).apply();
         rebuild();
+    }
+
+    /** Klucz kafelka pod punktem (współrzędne wiersza); średnie siedzą w kolumnach. */
+    private String keyAt(float x, float y) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (x < c.getLeft() || x > c.getRight()) continue;
+            if (c.getTag() instanceof String) return (String) c.getTag();
+            if (c instanceof LinearLayout) {
+                LinearLayout col = (LinearLayout) c;
+                for (int k = 0; k < col.getChildCount(); k++) {
+                    View cc = col.getChildAt(k);
+                    if (y >= cc.getTop() && y <= cc.getBottom() && cc.getTag() instanceof String) return (String) cc.getTag();
+                }
+            }
+        }
+        return null;
+    }
+
+    private void setupDrag() {
+        row.setOnDragListener((v, e) -> {
+            switch (e.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return dragKey != null;
+                case android.view.DragEvent.ACTION_DRAG_LOCATION: {
+                    float vx = e.getX() - view.getScrollX();
+                    if (vx > view.getWidth() - dp(80)) view.smoothScrollBy(dp(30), 0);
+                    else if (vx < dp(80)) view.smoothScrollBy(-dp(30), 0);
+                    String t = keyAt(e.getX(), e.getY());
+                    if (t != null && dragKey != null && !t.equals(dragKey)) moveTo(dragKey, t);
+                    return true;
+                }
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    dragKey = null;
+                    rebuild();
+                    return true;
+                default:
+                    return true;
+            }
+        });
     }
 
     /** Klucze elementów w rozmiarze średnim (pół wysokości, dwa jeden pod drugim). */
@@ -180,7 +223,9 @@ class WidgetPanel {
                 int id = Integer.parseInt(k.substring(2));
                 v = widgetCard(id, awm.getAppWidgetInfo(id));
             }
-            if (editing) addMoveBar((FrameLayout) v, k, i > 0, i < o.size() - 1, m);
+            v.setTag(k);
+            if (k.equals(dragKey)) v.setAlpha(0.2f);
+            if (editing) addMoveBar((FrameLayout) v, k, m);
             if (!m) {
                 column = null;
                 row.addView(v);
@@ -213,37 +258,41 @@ class WidgetPanel {
         }
     }
 
-    private void addMoveBar(FrameLayout f, String key, boolean left, boolean right, boolean medium) {
+    /** Pasek edycji kafelka: uchwyt do przeciągania i zmiana rozmiaru. */
+    private void addMoveBar(FrameLayout f, String key, boolean medium) {
         LinearLayout bar = new LinearLayout(act);
         bar.setGravity(Gravity.CENTER);
-        for (int d : new int[]{-1, 0, 1}) {
-            if (d == 0) {
-                // rozmiar: ikona pokazuje, na jaki układ się przełączy
-                android.widget.ImageView sz = new android.widget.ImageView(act);
-                sz.setImageResource(medium ? R.drawable.ic_size_large : R.drawable.ic_size_medium);
-                sz.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-                sz.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
-                sz.setBackground(card(0xCC1E5A8C));
-                sz.setContentDescription(medium ? "Duży" : "Średni");
-                sz.setOnClickListener(v -> toggleSize(key));
-                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(dp(48), dp(medium ? 36 : 44));
-                sl.leftMargin = sl.rightMargin = dp(3);
-                bar.addView(sz, sl);
-                continue;
-            }
-            TextView b = new TextView(act);
-            b.setText(d < 0 ? "◀" : "▶");
-            b.setTextColor(Color.WHITE);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(card(0x99000000));
-            boolean on = d < 0 ? left : right;
-            b.setAlpha(on ? 1f : 0.25f);
-            if (on) b.setOnClickListener(v -> move(key, d));
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(dp(48), dp(medium ? 36 : 44));
-            bl.leftMargin = bl.rightMargin = dp(3);
-            bar.addView(b, bl);
-        }
+        int h = dp(medium ? 36 : 44);
+
+        android.widget.ImageView grip = new android.widget.ImageView(act);
+        grip.setImageResource(R.drawable.ic_drag);
+        grip.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        grip.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
+        grip.setBackground(card(0x99000000));
+        grip.setContentDescription("Przeciągnij");
+        grip.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return true;
+            dragKey = key;
+            f.startDragAndDrop(android.content.ClipData.newPlainText("tile", key), new View.DragShadowBuilder(f), null, 0);
+            f.setAlpha(0.2f);
+            return true;
+        });
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(dp(56), h);
+        gl.leftMargin = gl.rightMargin = dp(4);
+        bar.addView(grip, gl);
+
+        // rozmiar: ikona pokazuje, na jaki układ się przełączy
+        android.widget.ImageView sz = new android.widget.ImageView(act);
+        sz.setImageResource(medium ? R.drawable.ic_size_large : R.drawable.ic_size_medium);
+        sz.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        sz.setPadding(dp(8), dp(medium ? 6 : 9), dp(8), dp(medium ? 6 : 9));
+        sz.setBackground(card(0xCC1E5A8C));
+        sz.setContentDescription(medium ? "Duży" : "Średni");
+        sz.setOnClickListener(v -> toggleSize(key));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(dp(56), h);
+        sl.leftMargin = sl.rightMargin = dp(4);
+        bar.addView(sz, sl);
+
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         lp.bottomMargin = dp(medium ? 6 : 12);

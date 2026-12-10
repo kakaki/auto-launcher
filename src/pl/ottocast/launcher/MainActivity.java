@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
     private ImageView hiddenToggle;
     private ImageView editToggle;
     private ImageView haBtn;
+    private ImageView paletteBtn;
+    private Themes.Theme theme;
     private boolean showHidden = false;
     private boolean editMode = false;
     private int loadGen = 0;
@@ -100,7 +102,7 @@ public class MainActivity extends Activity {
         ImageView icon;
         TextView label;
         LinearLayout controls;
-        TextView left, star, hide, right;
+        ImageView star, hide;
         int pos;
     }
 
@@ -133,7 +135,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        HaPanel.demo = getIntent().getBooleanExtra("demo", false);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        theme = Themes.get(prefs.getInt("theme", 0));
+        if (theme.bg == null) { // tapeta systemowa pod launcherem
+            getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        }
         setContentView(buildUi());
 
         IntentFilter f = new IntentFilter();
@@ -221,8 +229,8 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0F1D31, 0xFF0A0F1A, 0xFF1C1030}));
+        root.setBackground(theme.bg == null ? new ColorDrawable(0x73000000) // przyciemniona tapeta
+                : new GradientDrawable(GradientDrawable.Orientation.TL_BR, theme.bg));
         root.setPadding(dp(28), dp(20), dp(20), dp(20));
 
         // --- lewy panel: zegar, data, skróty
@@ -260,14 +268,17 @@ public class MainActivity extends Activity {
                 quickTile(getDrawable(R.drawable.ic_bluetooth), true, "Bluetooth", v -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)),
                 quickTile(getDrawable(R.drawable.ic_settings), true, "Ustawienia", v -> openSettings(Settings.ACTION_SETTINGS)),
         };
+        // na wysokich ekranach (tablety) skróty mają stałą wysokość zamiast rozciągać się w pionie
+        boolean tall = getResources().getConfiguration().screenHeightDp > 520;
         LinearLayout row = null;
         for (int i = 0; i < quick.length; i++) {
             if (i % 2 == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 // rzędy skrótów rosną i wypełniają miejsce między zegarem a statystykami
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+                LinearLayout.LayoutParams rlp = tall
+                        ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110))
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
                 rlp.topMargin = dp(i == 0 ? 18 : 10);
                 left.addView(row, rlp);
             }
@@ -278,6 +289,7 @@ public class MainActivity extends Activity {
         if (quick.length % 2 == 1) {
             row.addView(new View(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
+        if (tall) left.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
         // mini statystyki pod skrótami, na całą szerokość
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -313,6 +325,11 @@ public class MainActivity extends Activity {
         haBtn = iconBtn(R.drawable.ic_home_auto, "Połączenie z Home Assistant", v -> widgets.ha.openSettings());
         haBtn.setVisibility(View.GONE);
         bar.addView(haBtn, iconLp());
+
+        // wygląd: wybór motywu (tylko w trybie edycji)
+        paletteBtn = iconBtn(R.drawable.ic_palette, "Wygląd", v -> showThemes());
+        paletteBtn.setVisibility(View.GONE);
+        bar.addView(paletteBtn, iconLp());
 
         editToggle = iconBtn(R.drawable.ic_edit, "Edytuj", v -> {
             editMode = !editMode;
@@ -360,8 +377,35 @@ public class MainActivity extends Activity {
             if (!editMode) launch(shown.get(pos));
         });
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
+            if (editMode) { // przeciągnij, aby zmienić kolejność
+                dragPos = pos;
+                v.startDragAndDrop(android.content.ClipData.newPlainText("app", ""),
+                        new View.DragShadowBuilder(v), null, 0);
+                adapter.notifyDataSetChanged();
+                return true;
+            }
             showMenu(v, shown.get(pos));
             return true;
+        });
+        grid.setOnDragListener((v, e) -> {
+            switch (e.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return dragPos >= 0;
+                case android.view.DragEvent.ACTION_DRAG_LOCATION: {
+                    int y = (int) e.getY();
+                    if (y > grid.getHeight() - dp(70)) grid.smoothScrollBy(dp(24), 60);
+                    else if (y < dp(70)) grid.smoothScrollBy(-dp(24), 60);
+                    int t = grid.pointToPosition((int) e.getX(), y);
+                    if (t != GridView.INVALID_POSITION && t != dragPos && moveTo(dragPos, t)) dragPos = t;
+                    return true;
+                }
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    dragPos = -1;
+                    refresh();
+                    return true;
+                default:
+                    return true;
+            }
         });
         right.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         widgets = new WidgetPanel(this, prefs);
@@ -457,7 +501,7 @@ public class MainActivity extends Activity {
             } else {
                 String ssid = wi.getSSID();
                 if (ssid == null || ssid.contains("unknown")) ssid = "połączono";
-                ssid = ssid.replace("\"", "");
+                ssid = HaPanel.demo ? "MojaSieć" : ssid.replace("\"", "");
                 int lvl = WifiManager.calculateSignalLevel(wi.getRssi(), 5); // 0..4
                 String bars = "▂▄▆█".substring(0, Math.max(1, lvl));
                 wifiText.setText("Wi-Fi  " + ssid + "  " + bars + "  " + wi.getRssi() + " dBm");
@@ -510,19 +554,20 @@ public class MainActivity extends Activity {
     }
 
     /** Mały przycisk w pasku edycji kafelka. */
-    private TextView ctrl(LinearLayout row, String text, View.OnClickListener click) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(roundBg(0x33FFFFFF, 10));
-        t.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp.leftMargin = dp(2);
-        lp.rightMargin = dp(2);
-        row.addView(t, lp);
-        return t;
+    /** Przycisk edycji kafelka: jednakowy okrągły przycisk z ikonką wektorową. */
+    private ImageView ctrl(LinearLayout row, int icon, String desc, View.OnClickListener click) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(icon);
+        b.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(6), dp(6), dp(6), dp(6));
+        b.setBackground(roundBg(0x2EFFFFFF, 15));
+        b.setContentDescription(desc);
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        lp.leftMargin = lp.rightMargin = dp(6);
+        row.addView(b, lp);
+        return b;
     }
 
     private void addChip(LinearLayout row, View chip) {
@@ -751,6 +796,61 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** Mały ekran wyglądu: podgląd motywów, wybór od razu przebudowuje ekran. */
+    private void showThemes() {
+        int cur = prefs.getInt("theme", 0);
+        android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(4);
+        grid.setPadding(dp(16), dp(12), dp(16), dp(4));
+        android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        for (int i = 0; i < Themes.ALL.length; i++) {
+            Themes.Theme t = Themes.ALL[i];
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+            android.widget.FrameLayout sw = new android.widget.FrameLayout(this);
+            GradientDrawable g = t.bg == null
+                    ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF5B6B7F, 0xFF2E3A48, 0xFF6F5B7F})
+                    : new GradientDrawable(GradientDrawable.Orientation.TL_BR, t.bg);
+            g.setCornerRadius(dp(14));
+            if (i == cur) g.setStroke(dp(3), Color.WHITE);
+            else g.setStroke(dp(1), 0x40FFFFFF);
+            sw.setBackground(g);
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setColor(t.accent);
+            dg.setCornerRadius(dp(9));
+            dot.setBackground(dg);
+            android.widget.FrameLayout.LayoutParams dl = new android.widget.FrameLayout.LayoutParams(dp(36), dp(18),
+                    Gravity.BOTTOM | Gravity.END);
+            dl.setMargins(0, 0, dp(10), dp(10));
+            sw.addView(dot, dl);
+            cell.addView(sw, new LinearLayout.LayoutParams(dp(130), dp(80)));
+
+            TextView name = new TextView(this);
+            name.setText(i == cur ? "✓ " + t.name : t.name);
+            name.setTextColor(Color.WHITE);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            name.setPadding(0, dp(6), 0, 0);
+            cell.addView(name);
+
+            final int idx = i;
+            cell.setOnClickListener(v -> {
+                prefs.edit().putInt("theme", idx).apply();
+                if (dlg[0] != null) dlg[0].dismiss();
+                recreate();
+            });
+            grid.addView(cell);
+        }
+        dlg[0] = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Wygląd")
+                .setView(grid)
+                .setNegativeButton("Zamknij", null)
+                .show();
+    }
+
     private LinearLayout.LayoutParams iconLp() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
         lp.leftMargin = dp(10);
@@ -764,7 +864,7 @@ public class MainActivity extends Activity {
         grid.setVisibility(on ? View.GONE : View.VISIBLE);
         widgets.view.setVisibility(on ? View.VISIBLE : View.GONE);
         hiddenToggle.setVisibility(on ? View.GONE : View.VISIBLE);
-        widgetBtn.setBackground(roundBg(on ? 0xFF2E7D32 : 0x26FFFFFF, 18));
+        widgetBtn.setBackground(roundBg(on ? theme.accent : 0x26FFFFFF, 18));
         refresh();
     }
 
@@ -787,6 +887,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        paletteBtn.setVisibility(editMode ? View.VISIBLE : View.GONE);
         List<String> favs = favList();
         Set<String> hid = hidden();
         final List<String> order = orderList();
@@ -818,22 +919,22 @@ public class MainActivity extends Activity {
             haBtn.setContentDescription(ok ? "Połączenie z Home Assistant" : "Ustaw połączenie z Home Assistant");
             widgets.setEditing(editMode);
             editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
-            editToggle.setBackground(roundBg(editMode ? 0xFF1E7D4F : 0x26FFFFFF, 18));
-            header.setText(editMode ? "Widżety · edycja (✕ usuwa)" : "Widżety");
+            editToggle.setBackground(roundBg(editMode ? theme.accent : 0x26FFFFFF, 18));
+            header.setText(editMode ? "Widżety · edycja (⠿ przeciągnij, ✕ usuń)" : "Widżety");
             header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
             return;
         }
         header.setText(editMode
-                ? "Edycja: ◀ ▶ kolejność · ★ ulubione · 👁 ukryj"
+                ? "Edycja · przytrzymaj i przeciągnij"
                 : "Aplikacje  ·  " + (all.size() - hiddenCount));
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, editMode ? 17 : 22);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         hiddenToggle.setVisibility(!editMode && (hiddenCount > 0 || showHidden) ? View.VISIBLE : View.GONE);
         hiddenToggle.setImageDrawable(getDrawable(showHidden ? R.drawable.ic_eye_off : R.drawable.ic_eye));
         hiddenToggle.setContentDescription(showHidden ? "Schowaj ukryte" : "Pokaż ukryte (" + hiddenCount + ")");
-        hiddenToggle.setBackground(roundBg(showHidden ? 0xFF1E7D4F : 0x26FFFFFF, 18));
+        hiddenToggle.setBackground(roundBg(showHidden ? theme.accent : 0x26FFFFFF, 18));
         editToggle.setImageDrawable(getDrawable(editMode ? R.drawable.ic_check : R.drawable.ic_edit));
         editToggle.setContentDescription(editMode ? "Gotowe" : "Edytuj");
-        editToggle.setBackground(roundBg(editMode ? 0xFF1E7D4F : 0x26FFFFFF, 18));
+        editToggle.setBackground(roundBg(editMode ? theme.accent : 0x26FFFFFF, 18));
         adapter.notifyDataSetChanged();
     }
 
@@ -843,28 +944,29 @@ public class MainActivity extends Activity {
     }
 
     /** Zamienia kafelek z sąsiadem (dir = -1 / +1) w obrębie tej samej sekcji. */
-    private void move(int pos, int dir) {
-        int to = pos + dir;
-        if (pos < 0 || to < 0 || pos >= shown.size() || to >= shown.size()) return;
+    private int dragPos = -1;
+
+    /** Przenosi aplikację na miejsce innej (ulubione zostają przed resztą). */
+    private boolean moveTo(int from, int to) {
+        if (from < 0 || to < 0 || from >= shown.size() || to >= shown.size()) return false;
         List<String> favs = favList();
-        String a = shown.get(pos).key();
+        String a = shown.get(from).key();
         String b = shown.get(to).key();
         boolean fa = favs.contains(a);
-        if (fa != favs.contains(b)) {
-            Toast.makeText(this, fa ? "Początek listy: same ulubione" : "Ulubione są zawsze na początku",
-                    Toast.LENGTH_SHORT).show();
-            return;
+        if (fa != favs.contains(b)) return false;
+        List<String> group;
+        if (fa) group = favs;
+        else {
+            group = new ArrayList<>();
+            for (AppItem x : shown) if (!favs.contains(x.key())) group.add(x.key());
         }
-        if (fa) {
-            Collections.swap(favs, favs.indexOf(a), favs.indexOf(b));
-            saveFavs(favs);
-        } else {
-            List<String> ord = new ArrayList<>();
-            for (AppItem x : shown) if (!favs.contains(x.key())) ord.add(x.key());
-            Collections.swap(ord, ord.indexOf(a), ord.indexOf(b));
-            prefs.edit().putString(KEY_ORDER, TextUtils.join("\n", ord)).apply();
-        }
+        int bi = group.indexOf(b);
+        group.remove(a);
+        group.add(bi, a);
+        if (fa) saveFavs(group);
+        else prefs.edit().putString(KEY_ORDER, TextUtils.join("\n", group)).apply();
         refresh();
+        return true;
     }
 
     private void toggleFav(String k) {
@@ -917,36 +1019,100 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Menu aplikacji po przytrzymaniu: karta z nagłówkiem (ikona, nazwa) i opcjami z ikonkami. */
     private void showMenu(View anchor, AppItem a) {
         final String k = a.key();
         final boolean fav = favList().contains(k);
         final boolean hid = hidden().contains(k);
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 1, 0, fav ? "Usuń z ulubionych" : "Dodaj do ulubionych");
-        m.getMenu().add(0, 2, 1, hid ? "Pokaż na liście" : "Ukryj");
-        m.getMenu().add(0, 3, 2, "Informacje o aplikacji");
-        m.getMenu().add(0, 4, 3, "Edytuj układ");
-        m.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1:
-                    toggleFav(k);
-                    break;
-                case 2:
-                    toggleHidden(k);
-                    break;
-                case 3:
-                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", a.cn.getPackageName(), null))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    break;
-                case 4:
-                    editMode = true;
-                    refresh();
-                    break;
-            }
-            return true;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF232733);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x26FFFFFF);
+        box.setBackground(bg);
+        box.setElevation(dp(16));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(12), dp(8), dp(12), dp(12));
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(a.icon);
+        head.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView name = new TextView(this);
+        name.setText(a.label);
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(dp(14), 0, 0, 0);
+        head.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(head);
+        View line = new View(this);
+        line.setBackgroundColor(0x1FFFFFFF);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        ll.bottomMargin = dp(6);
+        box.addView(line, ll);
+
+        android.widget.PopupWindow pw = new android.widget.PopupWindow(box, dp(320),
+                ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        pw.setOutsideTouchable(true);
+        pw.setElevation(dp(16));
+
+        menuRow(box, pw, fav ? R.drawable.ic_star : R.drawable.ic_star_outline, fav ? 0xFFFFD54F : Color.WHITE,
+                fav ? "Usuń z ulubionych" : "Dodaj do ulubionych", () -> toggleFav(k));
+        menuRow(box, pw, hid ? R.drawable.ic_eye : R.drawable.ic_eye_off, Color.WHITE,
+                hid ? "Pokaż na liście" : "Ukryj", () -> toggleHidden(k));
+        menuRow(box, pw, R.drawable.ic_edit, Color.WHITE, "Edytuj układ", () -> {
+            editMode = true;
+            refresh();
         });
-        m.show();
+        menuRow(box, pw, R.drawable.ic_info, Color.WHITE, "Informacje o aplikacji", () ->
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", a.cn.getPackageName(), null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        menuRow(box, pw, R.drawable.ic_delete, 0xFFFF8A80, "Odinstaluj", () ->
+                startActivity(new Intent(Intent.ACTION_DELETE,
+                        Uri.fromParts("package", a.cn.getPackageName(), null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+
+        // obok kafelka, w granicach ekranu
+        box.measure(View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int[] loc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int x = loc[0] + anchor.getWidth() / 2 - dp(160);
+        int y = loc[1] + anchor.getHeight() / 2 - box.getMeasuredHeight() / 2;
+        x = Math.max(dp(8), Math.min(x, dm.widthPixels - dp(328)));
+        y = Math.max(dp(8), Math.min(y, dm.heightPixels - box.getMeasuredHeight() - dp(8)));
+        pw.showAtLocation(anchor, Gravity.TOP | Gravity.START, x, y);
+    }
+
+    private void menuRow(LinearLayout box, android.widget.PopupWindow pw, int icon, int tint, String text, Runnable action) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(14), 0, dp(14), 0);
+        r.setBackground(roundBg(0x00FFFFFF, 14));
+        ImageView i = new ImageView(this);
+        i.setImageResource(icon);
+        i.setImageTintList(ColorStateList.valueOf(tint));
+        r.addView(i, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(tint == Color.WHITE || tint == 0xFFFFD54F ? Color.WHITE : tint);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        t.setPadding(dp(16), 0, 0, 0);
+        r.addView(t);
+        r.setOnClickListener(v -> {
+            pw.dismiss();
+            action.run();
+        });
+        box.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
     }
 
     // ---------------------------------------------------------------- adapter
@@ -996,14 +1162,14 @@ public class MainActivity extends Activity {
 
                 h.controls = new LinearLayout(MainActivity.this);
                 h.controls.setOrientation(LinearLayout.HORIZONTAL);
+                h.controls.setGravity(Gravity.CENTER);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
                 clp.topMargin = dp(6);
                 tile.addView(h.controls, clp);
-                h.left = ctrl(h.controls, "◀", v -> move(nh.pos, -1));
-                h.star = ctrl(h.controls, "☆", v -> toggleFav(shown.get(nh.pos).key()));
-                h.hide = ctrl(h.controls, "👁", v -> toggleHidden(shown.get(nh.pos).key()));
-                h.right = ctrl(h.controls, "▶", v -> move(nh.pos, +1));
+                h.star = ctrl(h.controls, R.drawable.ic_star_outline, "Ulubione", v -> toggleFav(shown.get(nh.pos).key()));
+                h.hide = ctrl(h.controls, R.drawable.ic_eye, "Ukryj", v -> toggleHidden(shown.get(nh.pos).key()));
+
                 tile.setTag(h);
             } else {
                 tile = (LinearLayout) convert;
@@ -1032,11 +1198,12 @@ public class MainActivity extends Activity {
             h.label.setText((fav && !editMode ? "★ " : "") + a.label);
             h.controls.setVisibility(editMode ? View.VISIBLE : View.GONE);
             if (editMode) {
-                h.star.setText(fav ? "★" : "☆");
-                h.star.setTextColor(fav ? 0xFFFFD54F : Color.WHITE);
-                h.hide.setText(hid ? "🚫" : "👁");
+                h.star.setImageResource(fav ? R.drawable.ic_star : R.drawable.ic_star_outline);
+                h.star.setImageTintList(ColorStateList.valueOf(fav ? 0xFFFFD54F : Color.WHITE));
+                h.hide.setImageResource(hid ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+                h.hide.setImageTintList(ColorStateList.valueOf(hid ? 0xFFFF8A80 : Color.WHITE));
             }
-            tile.setAlpha(hid ? 0.4f : 1f);
+            tile.setAlpha(pos == dragPos ? 0.15f : hid ? 0.4f : 1f);
             return tile;
         }
     }

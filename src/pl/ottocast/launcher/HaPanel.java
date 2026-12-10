@@ -85,15 +85,28 @@ class HaPanel {
         }
     }
 
+    /**
+     * Tryb demo do zrzutów ekranu (adb: am start ... --ez demo true): przykładowe kafelki
+     * i stany, bez łączenia z Home Assistant. Nie zapisuje się — znika po restarcie.
+     */
+    static boolean demo;
+
+    private static final String[][] DEMO = {
+            {"cover.brama", "Brama", "3", "closed"},
+            {"cover.garaz", "Garaż", "3", "open"},
+            {"light.salon", "Salon", "0", "on"},
+            {"light.taras", "Taras", "0", "off"},
+            {"lock.furtka", "Furtka", "3", "locked"},
+    };
+
     List<Tile> tiles() {
         List<Tile> out = new ArrayList<>();
-        String raw = prefs.getString(KEY_TILES, null);
-        if (raw == null) { // pierwsze uruchomienie
-            out.add(new Tile("cover.brama", "Brama", 3));
-            out.add(new Tile("cover.garaz", "Garaż", 3));
-            save(out);
+        if (demo) {
+            for (String[] d : DEMO) out.add(new Tile(d[0], d[1], Integer.parseInt(d[2])));
             return out;
         }
+        String raw = prefs.getString(KEY_TILES, null);
+        if (raw == null) return out; // pierwsze uruchomienie: bez kafelków, dodaje się je w edycji
         try {
             JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
@@ -126,6 +139,7 @@ class HaPanel {
 
     /** Czy jest token i choć jeden adres HA. */
     boolean configured() {
+        if (demo) return true;
         return hasToken() && !(pref(KEY_LOCAL).isEmpty() && pref(KEY_REMOTE).isEmpty());
     }
 
@@ -197,6 +211,18 @@ class HaPanel {
 
     /** Przełącza encję; zwraca null przy sukcesie albo komunikat błędu. */
     private String toggle(String entity) {
+        if (demo) {
+            try {
+                JSONObject s = states.get(entity);
+                String st = s == null ? "off" : s.optString("state");
+                String next = st.equals("on") ? "off" : st.equals("off") ? "on"
+                        : st.equals("open") ? "closed" : st.equals("closed") ? "open"
+                        : st.equals("locked") ? "unlocked" : "locked";
+                states.put(entity, new JSONObject().put("state", next));
+            } catch (Exception ignored) {
+            }
+            return null;
+        }
         if (!hasToken()) return webhook(entity) ? null : "brak połączenia z HA";
         String domain = entity.substring(0, entity.indexOf('.'));
         String service;
@@ -246,6 +272,17 @@ class HaPanel {
     };
 
     private void refreshNow() {
+        if (demo) {
+            for (String[] d : DEMO) {
+                if (states.containsKey(d[0])) continue;
+                try {
+                    states.put(d[0], new JSONObject().put("state", d[3]));
+                } catch (Exception ignored) {
+                }
+            }
+            for (Runnable r : refreshers.values()) r.run();
+            return;
+        }
         if (!configured()) return;
         List<Tile> list = tiles();
         if (list.isEmpty()) return;
