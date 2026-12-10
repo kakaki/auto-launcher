@@ -10,16 +10,54 @@ Każdy krok da się cofnąć.
 
 ## 1. Połączenie adb
 
-Boks ma adb przez Wi-Fi na porcie **65535**, domyślnie włączone i **bez autoryzacji**
-(trzymaj go w zaufanej sieci). Komputer i boks muszą być w tej samej sieci.
+Boks ma dwa tryby adb. Wystarczy jeden; najwygodniejszy jest Wi-Fi.
+
+### A. Przez Wi-Fi (zalecane)
+
+1. Na ekranie auta połącz boks z Wi-Fi (Ustawienia → Wi-Fi) — tą samą siecią co komputer
+   (w domu albo hotspot z telefonu).
+2. Odczytaj IP boksa (Ustawienia → Wi-Fi → nazwa sieci albo lista klientów w routerze).
+3. Połącz się — port to zawsze **65535**:
 
 ```bash
-adb connect 192.168.1.50:65535      # IP boksa: Ustawienia → Wi-Fi albo router
-adb devices
+adb connect 192.168.1.50:65535
+adb devices                          # powinno pokazać: 192.168.1.50:65535  device
 ```
 
-Podgląd i sterowanie ekranem z komputera: [scrcpy](https://github.com/Genymobile/scrcpy)
-(`scrcpy -s 192.168.1.50:65535`).
+adb przez sieć działa **bez autoryzacji** (nie ma okienka „Zezwolić na debugowanie?”),
+więc trzymaj boks tylko w zaufanych sieciach.
+
+### B. Przez kabel USB (gdy Wi-Fi nie wchodzi w grę)
+
+Port USB boksa normalnie udaje iPhone'a dla CarPlay, więc komputer go nie widzi jako urządzenia adb.
+Przełącza się to w ukrytym menu producenta:
+
+1. Ustawienia → Informacje → **5×** stuknij w wersję systemu → *Engineering Mode*.
+2. *Factory production setup* → kod **126** → *Back Entry* → **ADB USB Switch**.
+3. Podłącz boks kablem do komputera (zasilanie z USB komputera zwykle wystarcza):
+
+```bash
+adb devices                          # urządzenie „Play2VideoPro-…”
+```
+
+Ten sam przełącznik ustawia też komenda (przydatna, żeby wrócić do Wi-Fi, gdy już masz adb):
+
+```bash
+adb shell setprop persist.ly.adb.config usb    # adb po kablu
+adb shell setprop persist.ly.adb.config wifi   # adb przez sieć, USB znów dla CarPlay (domyślnie)
+```
+
+> **Ważne:** w trybie adb po USB **CarPlay / Android Auto w aucie nie działa**. Po skończonej
+> konfiguracji wróć do `wifi` (menu albo komenda wyżej) i zrestartuj boks, zanim podłączysz go do auta.
+
+### Podgląd ekranu na komputerze
+
+[scrcpy](https://github.com/Genymobile/scrcpy) pokazuje i steruje ekranem boksa z komputera
+(Cmd+C / Cmd+V działa między komputerem a boksem — przydatne do wklejania adresów i tokenów):
+
+```bash
+scrcpy -s 192.168.1.50:65535 --no-audio
+```
 
 ## 2. Skrypt
 
@@ -58,9 +96,8 @@ Pakiety wyłączane przez `debloat`: `com.cartizan.appstore` (sklep producenta),
 
 ## 4. Dobrze wiedzieć
 
-- **Kabel USB = CarPlay.** W aucie boks udaje iPhone'a, więc adb po USB nie działa
-  (przełącza się w menu inżynierskim: Ustawienia → Informacje → 5× wersja systemu).
-  Wygodniej zostać przy adb przez Wi-Fi.
+- **Kabel USB = CarPlay.** Po konfiguracji ustaw adb z powrotem na Wi-Fi (`persist.ly.adb.config wifi`),
+  inaczej boks nie połączy się z autem.
 - **Widżety aplikacji Home Assistant nie działają** — menedżer tła Allwinnera (AWBMS)
   blokuje im broadcasty, a zmiana białej listy wymaga roota. Stąd własne kafelki HA w launcherze.
 - **Gdy coś pójdzie nie tak** i boks nie ma ekranu głównego: `tools/ottocast.sh <IP> undo`
