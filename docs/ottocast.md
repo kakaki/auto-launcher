@@ -74,6 +74,8 @@ tools/ottocast.sh 192.168.1.50 debloat       # disables unneeded apps (optional)
 tools/ottocast.sh 192.168.1.50 ha ha.env     # Home Assistant settings (optional)
 ```
 
+Script messages follow the system language (English, Polish, German); force one with `AL_LANG=en|pl|de`.
+
 Undo everything (the vendor launcher becomes the home screen again):
 
 ```bash

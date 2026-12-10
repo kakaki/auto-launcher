@@ -74,6 +74,8 @@ tools/ottocast.sh 192.168.1.50 debloat       # wyłącza zbędne aplikacje (opcj
 tools/ottocast.sh 192.168.1.50 ha ha.env     # ustawienia Home Assistant (opcjonalnie)
 ```
 
+Komunikaty skryptu są w języku systemu (angielski, polski, niemiecki); wymuszenie: `AL_LANG=pl`.
+
 Cofnięcie wszystkiego (launcher producenta wraca jako ekran główny):
 
 ```bash

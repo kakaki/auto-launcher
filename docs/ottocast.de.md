@@ -74,6 +74,8 @@ tools/ottocast.sh 192.168.1.50 debloat       # deaktiviert unnötige Apps (optio
 tools/ottocast.sh 192.168.1.50 ha ha.env     # Home-Assistant-Einstellungen (optional)
 ```
 
+Die Meldungen des Skripts folgen der Systemsprache (Englisch, Polnisch, Deutsch); erzwingen mit `AL_LANG=de`.
+
 Alles rückgängig machen (der Hersteller-Launcher wird wieder Startbildschirm):
 
 ```bash
