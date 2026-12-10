@@ -219,6 +219,35 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         super.onPause();
     }
 
+    /**
+     * Czy launcher był widoczny w chwili wciśnięcia Home. (Nie „resumed” — Android przed
+     * onNewIntent robi krótką pauzę, ale nie zatrzymuje widocznej aktywności.)
+     */
+    private boolean visible;
+
+    /**
+     * Przycisk Home, gdy launcher już działa. Na wierzchu: powrót do listy aplikacji (zamyka panel
+     * i edycję, przewija na początek). Z innej aplikacji: zostaje panel (np. jazda),
+     * tylko panel ostatnich aplikacji się zamyka.
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (grid == null || !Intent.ACTION_MAIN.equals(intent.getAction())
+                || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
+        if (visible) {
+            if (panel != 0 || editMode) setPanel(0);
+            else if (showHidden) {
+                showHidden = false;
+                refresh();
+            }
+            grid.smoothScrollToPosition(0);
+        } else if (panel == 3) {
+            setPanel(0);
+        }
+    }
+
     @Override
     protected void onDestroy() {
         if (NotifService.listener == this) NotifService.listener = null;
@@ -959,12 +988,14 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
     @Override
     protected void onStart() {
         super.onStart();
+        visible = true;
         if (widgets != null) widgets.start();
         if (media != null) media.start();
     }
 
     @Override
     protected void onStop() {
+        visible = false;
         if (widgets != null) widgets.stop();
         if (media != null) media.stop();
         super.onStop();
