@@ -41,7 +41,7 @@ devices they work as usual.
 
 **Home Assistant tiles (REST API / webhook)**
 - live state (refreshed every 5 s): open / closed / moving, on / off
-- tap to toggle; gates and locks need a **3-second hold** (so nothing opens by accident)
+- tap to toggle; gates and locks need a **2-second hold** (so nothing opens by accident)
 - home network first, remote address (e.g. Nabu Casa) as fallback — works over your phone's hotspot
 - large or medium tiles (two stacked), in one panel with Android widgets
 - everything is set up on screen: entity list with search, name, size, order

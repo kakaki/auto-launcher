@@ -83,7 +83,7 @@
     <string name="search_hint">search (e.g. gate, garage)</string>
     <string name="pick_entity">Choose entity</string>
     <string name="tile_name">name on tile</string>
-    <string name="require_hold">Require 3 s hold (gates, locks)</string>
+    <string name="require_hold">Require 2 s hold (gates, locks)</string>
     <string name="new_ha_button">New HA button</string>
     <string name="edit_button">Edit button</string>
     <string name="demo_gate">Gate</string>

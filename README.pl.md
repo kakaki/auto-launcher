@@ -41,7 +41,7 @@ Na tabletach i większości urządzeń działają normalnie.
 
 **Kafelki Home Assistant (REST API / webhook)**
 - stan na żywo (odświeżanie co 5 s): otwarta / zamknięta / w ruchu, włączone / wyłączone
-- przełączanie dotknięciem, a dla bram i zamków **przytrzymanie 3 s** (żeby nic nie otworzyć przypadkiem)
+- przełączanie dotknięciem, a dla bram i zamków **przytrzymanie 2 s** (żeby nic nie otworzyć przypadkiem)
 - najpierw sieć domowa, a gdy jej nie ma — adres zdalny (np. Nabu Casa), więc działa z hotspotu w telefonie
 - kafelki duże albo średnie (dwa jeden pod drugim), w jednym panelu z widżetami Androida
 - wszystko ustawiane na ekranie: lista encji z wyszukiwarką, nazwa, rozmiar, kolejność

@@ -87,6 +87,9 @@ class HaPanel {
 
     // ------------------------------------------------------------ konfiguracja
 
+    /** Hold time (s) for gates and locks; older configs stored 3. */
+    static final int HOLD_S = 2;
+
     static class Tile {
         String entity, label;
         int hold;
@@ -115,7 +118,7 @@ class HaPanel {
     List<Tile> tiles() {
         List<Tile> out = new ArrayList<>();
         if (demo) {
-            for (String[] d : DEMO) out.add(new Tile(d[0], act.getString(act.getResources().getIdentifier(d[1], "string", act.getPackageName())), Integer.parseInt(d[2])));
+            for (String[] d : DEMO) out.add(new Tile(d[0], act.getString(act.getResources().getIdentifier(d[1], "string", act.getPackageName())), Integer.parseInt(d[2]) > 0 ? HOLD_S : 0));
             return out;
         }
         String raw = prefs.getString(KEY_TILES, null);
@@ -124,7 +127,7 @@ class HaPanel {
             JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
-                out.add(new Tile(o.getString("e"), o.optString("n", o.getString("e")), o.optInt("h", 0)));
+                out.add(new Tile(o.getString("e"), o.optString("n", o.getString("e")), o.optInt("h", 0) > 0 ? HOLD_S : 0));
             }
         } catch (Exception ignored) {
         }
@@ -771,7 +774,7 @@ class HaPanel {
             d.dismiss();
             String[] it = shown.get(pos);
             boolean risky = it[0].startsWith("cover.") || it[0].startsWith("lock.");
-            tileDialog(new Tile(it[0], it[1], risky ? 3 : 0), true);
+            tileDialog(new Tile(it[0], it[1], risky ? HOLD_S : 0), true);
         });
         d.show();
     }
@@ -802,7 +805,7 @@ class HaPanel {
                 .setPositiveButton(R.string.save, (d, w) -> {
                     List<Tile> list = tiles();
                     String label = name.getText().toString().trim();
-                    Tile nt = new Tile(tile.entity, label.isEmpty() ? tile.entity : label, hold.isChecked() ? 3 : 0);
+                    Tile nt = new Tile(tile.entity, label.isEmpty() ? tile.entity : label, hold.isChecked() ? HOLD_S : 0);
                     boolean replaced = false;
                     for (int i = 0; i < list.size(); i++) {
                         if (list.get(i).entity.equals(tile.entity)) {

@@ -83,7 +83,7 @@
     <string name="search_hint">szukaj (np. brama, garaż)</string>
     <string name="pick_entity">Wybierz encję</string>
     <string name="tile_name">nazwa na kafelku</string>
-    <string name="require_hold">Wymagaj przytrzymania 3 s (bramy, zamki)</string>
+    <string name="require_hold">Wymagaj przytrzymania 2 s (bramy, zamki)</string>
     <string name="new_ha_button">Nowy przycisk HA</string>
     <string name="edit_button">Edytuj przycisk</string>
     <string name="demo_gate">Brama</string>

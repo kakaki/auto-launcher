@@ -83,7 +83,7 @@
     <string name="search_hint">suchen (z. B. Tor, Garage)</string>
     <string name="pick_entity">Entität wählen</string>
     <string name="tile_name">Name auf der Kachel</string>
-    <string name="require_hold">3 s halten erforderlich (Tore, Schlösser)</string>
+    <string name="require_hold">2 s halten erforderlich (Tore, Schlösser)</string>
     <string name="new_ha_button">Neue HA-Taste</string>
     <string name="edit_button">Taste bearbeiten</string>
     <string name="demo_gate">Tor</string>

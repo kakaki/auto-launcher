@@ -39,7 +39,7 @@ Geräten funktionieren sie ganz normal.
 
 **Home-Assistant-Kacheln (REST-API / Webhook)**
 - Live-Status (alle 5 s): offen / geschlossen / in Bewegung, an / aus
-- Tippen zum Umschalten; Tore und Schlösser erfordern **3 Sekunden Halten** (damit nichts versehentlich öffnet)
+- Tippen zum Umschalten; Tore und Schlösser erfordern **2 Sekunden Halten** (damit nichts versehentlich öffnet)
 - zuerst das Heimnetz, sonst die externe Adresse (z. B. Nabu Casa) — funktioniert auch über den Handy-Hotspot
 - große oder mittlere Kacheln (zwei übereinander), in einem Panel mit Android-Widgets
 - alles auf dem Bildschirm einstellbar: Entitätenliste mit Suche, Name, Größe, Reihenfolge
