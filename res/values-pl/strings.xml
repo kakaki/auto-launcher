@@ -253,4 +253,8 @@
     <string name="profile_active">Profil: %s</string>
     <string name="profile_delete">Usuń profil</string>
     <string name="profile_delete_ask">Usunąć profil „%s” i wrócić do Domyślnego?</string>
+    <string name="update_err_clock">zegar urządzenia jest błędny — poczekaj, aż ustawi godzinę</string>
+    <string name="update_err_dns">brak internetu (nie znaleziono serwera)</string>
+    <string name="update_err_tls">nie udało się nawiązać bezpiecznego połączenia (sprawdź datę i godzinę urządzenia)</string>
+    <string name="update_err_timeout">brak odpowiedzi — połączenie jest zbyt wolne</string>
 </resources>

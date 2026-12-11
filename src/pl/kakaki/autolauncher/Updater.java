@@ -51,29 +51,79 @@ class Updater {
         return 0;
     }
 
+    /** Opis ostatniego błędu sprawdzania (np. „HTTP 403”, „zegar urządzenia”), do komunikatu. */
+    static volatile String lastError = "";
+
     /** cb: {wersja, adres APK} gdy jest nowsza, {null, null} gdy aktualna, null przy błędzie sieci. */
     static void check(Context c, Consumer<String[]> cb) {
         new Thread(() -> {
             String[] out = null;
+            String err = null;
             try {
-                JSONObject r = new JSONObject(new String(get(API, 8000), "UTF-8"));
-                String tag = r.optString("tag_name");
-                String apk = null;
-                JSONArray as = r.optJSONArray("assets");
-                for (int i = 0; as != null && i < as.length(); i++) {
-                    String u = as.getJSONObject(i).optString("browser_download_url");
-                    if (u.endsWith(".apk")) {
-                        apk = u;
-                        break;
-                    }
+                out = viaApi(c);
+            } catch (Exception e) {
+                err = describe(e);
+                // API GitHuba bez logowania: 60 zapytań na godzinę z jednego adresu IP — przez hotspot
+                // telefonu adres dzieli wielu użytkowników sieci komórkowej. Zwykła strona github.com
+                // nie ma tego limitu.
+                try {
+                    out = viaWeb(c);
+                    err = null;
+                } catch (Exception e2) {
+                    if (err.startsWith("HTTP 403") || err.startsWith("HTTP 429")) err = describe(e2);
                 }
-                out = apk != null && compare(tag, currentVersion(c)) > 0
-                        ? new String[]{tag.replaceFirst("^v", ""), apk} : new String[]{null, null};
-            } catch (Exception ignored) {
             }
+            lastError = err == null ? "" : err;
             String[] o = out;
             ui.post(() -> cb.accept(o));
         }).start();
+    }
+
+    private static String[] viaApi(Context c) throws Exception {
+        JSONObject r = new JSONObject(new String(get(API, 8000), "UTF-8"));
+        String tag = r.optString("tag_name");
+        String apk = null;
+        JSONArray as = r.optJSONArray("assets");
+        for (int i = 0; as != null && i < as.length(); i++) {
+            String u = as.getJSONObject(i).optString("browser_download_url");
+            if (u.endsWith(".apk")) {
+                apk = u;
+                break;
+            }
+        }
+        return apk != null && compare(tag, currentVersion(c)) > 0
+                ? new String[]{tag.replaceFirst("^v", ""), apk} : new String[]{null, null};
+    }
+
+    /** Najnowsze wydanie z przekierowania github.com/…/releases/latest → …/tag/vX. */
+    private static String[] viaWeb(Context c) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases/latest").openConnection();
+        h.setInstanceFollowRedirects(false);
+        h.setConnectTimeout(10000);
+        h.setReadTimeout(10000);
+        h.setRequestProperty("User-Agent", "AutoLauncher");
+        try {
+            int code = h.getResponseCode();
+            String loc = h.getHeaderField("Location");
+            if (code / 100 != 3 || loc == null || !loc.contains("/tag/")) throw new Exception("HTTP " + code);
+            String tag = loc.substring(loc.lastIndexOf("/tag/") + 5);
+            String ver = tag.replaceFirst("^v", "");
+            if (compare(tag, currentVersion(c)) <= 0) return new String[]{null, null};
+            // pliki wydań nazywamy zawsze AutoLauncher-<wersja>.apk
+            return new String[]{ver, "https://github.com/" + REPO + "/releases/download/" + tag + "/AutoLauncher-" + ver + ".apk"};
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    /** Krótki, zrozumiały opis błędu połączenia. */
+    static String describe(Exception e) {
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) < 2025) return "clock";
+        if (e instanceof java.net.UnknownHostException) return "dns";
+        if (e instanceof javax.net.ssl.SSLException || e instanceof java.security.cert.CertificateException) return "tls";
+        if (e instanceof java.net.SocketTimeoutException) return "timeout";
+        String m = e.getMessage();
+        return m != null ? m : e.getClass().getSimpleName();
     }
 
     private static byte[] get(String url, int timeout) throws Exception {
@@ -82,6 +132,11 @@ class Updater {
         c.setReadTimeout(timeout);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setRequestProperty("User-Agent", "AutoLauncher");
+        int code = c.getResponseCode();
+        if (code != 200) {
+            c.disconnect();
+            throw new Exception("HTTP " + code);
+        }
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[16384];

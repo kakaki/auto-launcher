@@ -2153,10 +2153,21 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
         if (HaPanel.demo || !prefs.getBoolean("update_check", true)) return;
         long now = System.currentTimeMillis();
         if (now - prefs.getLong("update_last", 0) < 12 * 3_600_000L) return;
-        prefs.edit().putLong("update_last", now).apply();
+        prefs.edit().putLong("update_last", now - 11 * 3_600_000L).apply(); // przy błędzie: ponów za godzinę
         Updater.check(this, r -> {
+            if (r != null) prefs.edit().putLong("update_last", System.currentTimeMillis()).apply();
             if (r != null && r[0] != null && !r[0].equals(prefs.getString("update_skip", ""))) offerUpdate(r[0], r[1]);
         });
+    }
+
+    private String updateError() {
+        switch (Updater.lastError) {
+            case "clock": return getString(R.string.update_err_clock);
+            case "dns": return getString(R.string.update_err_dns);
+            case "tls": return getString(R.string.update_err_tls);
+            case "timeout": return getString(R.string.update_err_timeout);
+            default: return Updater.lastError;
+        }
     }
 
     private void offerUpdate(String version, String url) {
@@ -2197,7 +2208,7 @@ public class MainActivity extends Activity implements DrivePanel.Host, NotifServ
                     prefs.edit().putBoolean("update_check", auto.isChecked()).apply();
                     Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
                     Updater.check(this, r -> {
-                        if (r == null) Toast.makeText(this, R.string.update_no_net, Toast.LENGTH_LONG).show();
+                        if (r == null) Toast.makeText(this, getString(R.string.update_no_net) + " — " + updateError(), Toast.LENGTH_LONG).show();
                         else if (r[0] == null) Toast.makeText(this, getString(R.string.update_none, Updater.currentVersion(this)), Toast.LENGTH_LONG).show();
                         else offerUpdate(r[0], r[1]);
                     });

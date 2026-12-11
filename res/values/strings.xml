@@ -253,4 +253,8 @@
     <string name="profile_active">Profile: %s</string>
     <string name="profile_delete">Delete profile</string>
     <string name="profile_delete_ask">Delete profile „%s” and go back to Default?</string>
+    <string name="update_err_clock">the device clock is wrong — wait until it sets the time</string>
+    <string name="update_err_dns">no internet (name lookup failed)</string>
+    <string name="update_err_tls">secure connection failed (check the device date and time)</string>
+    <string name="update_err_timeout">no answer — the connection is too slow</string>
 </resources>

@@ -253,4 +253,8 @@
     <string name="profile_active">Profil: %s</string>
     <string name="profile_delete">Profil löschen</string>
     <string name="profile_delete_ask">Profil „%s“ löschen und zu Standard zurückkehren?</string>
+    <string name="update_err_clock">die Geräteuhr ist falsch — warten, bis die Zeit gestellt ist</string>
+    <string name="update_err_dns">kein Internet (Server nicht gefunden)</string>
+    <string name="update_err_tls">sichere Verbindung fehlgeschlagen (Datum und Uhrzeit prüfen)</string>
+    <string name="update_err_timeout">keine Antwort — Verbindung zu langsam</string>
 </resources>
